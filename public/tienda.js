@@ -6,9 +6,10 @@ let currentProduct = null;
 let pendingRef = "";
 let currentActiveImageId = null;
 
-// Estado de selección de horario para servicios antes de enviar a WhatsApp
+// Estado de selección de fecha y horario para servicios antes de enviar a WhatsApp
 let serviceSchedule = {
-  day: "",
+  dateIso: "",
+  dateLabel: "",
   slot: "A coordinar"
 };
 
@@ -97,6 +98,38 @@ function getServiceHoursLabel(product) {
     product?.attributes?.schedule ||
     ""
   ).trim();
+}
+
+function getTodayIsoLocal() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function formatIsoDateEs(iso) {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return "";
+  const [y, m, d] = iso.split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  const days = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+  const dayName = days[dt.getDay()] || "";
+  return `${dayName} ${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}/${y}`;
+}
+
+function buildServiceTimeSlots(product) {
+  const fromStr = String(product?.attributes?.service_hour_from || "08:00");
+  const toStr = String(product?.attributes?.service_hour_to || "19:00");
+  const startH = Math.max(0, Math.min(23, parseInt(fromStr.split(":")[0], 10) || 8));
+  const endH = Math.max(startH + 1, Math.min(24, parseInt(toStr.split(":")[0], 10) || 19));
+
+  const slots = ["A coordinar"];
+  for (let h = startH; h < endH; h++) {
+    const a = `${String(h).padStart(2, "0")}:00`;
+    const b = `${String(h + 1).padStart(2, "0")}:00`;
+    slots.push(`${a} a ${b}`);
+  }
+  return slots;
 }
 
 // ---------- Almacenamiento local seguro ----------
@@ -215,8 +248,8 @@ function buildWhatsAppUrl(product, price, ref) {
     if (loc) {
       message += `📍 Zona: *${loc}*\n`;
     }
-    if (serviceSchedule.day) {
-      message += `📅 Día sugerido: *${serviceSchedule.day}*\n`;
+    if (serviceSchedule.dateLabel) {
+      message += `📅 Fecha sugerida: *${serviceSchedule.dateLabel}*\n`;
     }
     if (serviceSchedule.slot) {
       message += `⏰ Horario sugerido: *${serviceSchedule.slot}*\n`;
@@ -225,7 +258,7 @@ function buildWhatsAppUrl(product, price, ref) {
       message += `📝 Detalle: ${String(product.description).trim()}\n`;
     }
     message += `\n🔗 Ver publicación: ${productUrl}\n\n`;
-    message += `¿Tenés disponibilidad en ese día y horario o qué horario me recomendás?`;
+    message += `¿Tenés disponibilidad en esa fecha y horario o qué horario me recomendás?`;
     return `https://wa.me/${getProductPhone(product)}?text=${encodeURIComponent(message)}`;
   }
 
@@ -606,7 +639,7 @@ function renderProducts() {
           : '');
 
     const ctaLabel = kind === "service"
-      ? "Elegir día y horario"
+      ? "Elegir fecha y horario"
       : (kind === "food" ? "Pedir / Elegir cantidades" : "Me interesa");
 
     return `
@@ -723,7 +756,7 @@ function resetAllFilters() {
   if (firstC) setCategoryFilter("", firstC);
 }
 
-// ---------- Selector de día y horario para Servicios dentro del modal ----------
+// ---------- Selector con calendario real y horarios para Servicios dentro del modal ----------
 function getServicePickerElement() {
   let box = document.getElementById("serviceScheduleBox");
   if (box) return box;
@@ -736,33 +769,24 @@ function getServicePickerElement() {
   box.id = "serviceScheduleBox";
   box.className = "hidden bg-sky-50/80 rounded-2xl p-3.5 border border-sky-200 space-y-2.5";
   box.innerHTML = `
-    <div class="flex items-center justify-between gap-2">
+    <div class="flex items-center justify-between gap-2 flex-wrap">
       <p class="text-[11px] font-bold uppercase tracking-wider text-sky-900">¿Cuándo te gustaría coordinar?</p>
       <span id="serviceRefHoursBadge" class="text-[10px] font-bold text-sky-700 bg-white px-2 py-0.5 rounded-md border border-sky-200 hidden"></span>
     </div>
     <div class="grid grid-cols-2 gap-2">
       <div>
-        <label for="serviceDaySelect" class="block text-[10px] font-bold text-slate-600 mb-1">Día</label>
-        <select id="serviceDaySelect" onchange="updateServiceSchedule()" class="w-full bg-white border border-sky-200 rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-800 focus:outline-none focus:border-sky-500">
-          <option value="Hoy">Hoy</option>
-          <option value="Mañana">Mañana</option>
-          <option value="Esta semana">Esta semana</option>
-          <option value="Sábado">Sábado</option>
-        </select>
+        <label for="serviceDateInput" class="block text-[10px] font-bold text-slate-600 mb-1">Fecha</label>
+        <input
+          type="date"
+          id="serviceDateInput"
+          onchange="updateServiceSchedule()"
+          class="w-full bg-white border border-sky-200 rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-800 focus:outline-none focus:border-sky-500"
+        >
       </div>
       <div>
         <label for="serviceSlotSelect" class="block text-[10px] font-bold text-slate-600 mb-1">Horario</label>
         <select id="serviceSlotSelect" onchange="updateServiceSchedule()" class="w-full bg-white border border-sky-200 rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-800 focus:outline-none focus:border-sky-500">
           <option value="A coordinar">A coordinar</option>
-          <option value="08:00 a 09:00">08:00 a 09:00</option>
-          <option value="09:00 a 10:00">09:00 a 10:00</option>
-          <option value="10:00 a 11:00">10:00 a 11:00</option>
-          <option value="11:00 a 12:00">11:00 a 12:00</option>
-          <option value="14:00 a 15:00">14:00 a 15:00</option>
-          <option value="15:00 a 16:00">15:00 a 16:00</option>
-          <option value="16:00 a 17:00">16:00 a 17:00</option>
-          <option value="17:00 a 18:00">17:00 a 18:00</option>
-          <option value="18:00 a 19:00">18:00 a 19:00</option>
         </select>
       </div>
     </div>
@@ -771,13 +795,15 @@ function getServicePickerElement() {
   return box;
 }
 
-function updateServiceSchedule() {
-  const dayEl = document.getElementById("serviceDaySelect");
+window.updateServiceSchedule = function() {
+  const dateEl = document.getElementById("serviceDateInput");
   const slotEl = document.getElementById("serviceSlotSelect");
-  serviceSchedule.day = dayEl ? dayEl.value : "Hoy";
+  const iso = dateEl ? dateEl.value : "";
+  serviceSchedule.dateIso = iso;
+  serviceSchedule.dateLabel = iso ? formatIsoDateEs(iso) : "A coordinar";
   serviceSchedule.slot = slotEl ? slotEl.value : "A coordinar";
   updateModalWhatsappButton();
-}
+};
 
 function configureServiceUi(product) {
   const box = getServicePickerElement();
@@ -790,18 +816,32 @@ function configureServiceUi(product) {
 
   if (box) {
     box.classList.remove("hidden");
-    const dayEl = document.getElementById("serviceDaySelect");
+    const dateEl = document.getElementById("serviceDateInput");
     const slotEl = document.getElementById("serviceSlotSelect");
     const hoursBadge = document.getElementById("serviceRefHoursBadge");
     const hoursStr = getServiceHoursLabel(product);
+    const todayIso = getTodayIsoLocal();
 
-    if (dayEl) dayEl.value = "Hoy";
-    if (slotEl) slotEl.value = "A coordinar";
-    serviceSchedule = { day: "Hoy", slot: "A coordinar" };
+    if (dateEl) {
+      dateEl.min = todayIso;
+      dateEl.value = todayIso;
+    }
+
+    if (slotEl) {
+      const slots = buildServiceTimeSlots(product);
+      slotEl.innerHTML = slots.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join("");
+      slotEl.value = "A coordinar";
+    }
+
+    serviceSchedule = {
+      dateIso: todayIso,
+      dateLabel: formatIsoDateEs(todayIso),
+      slot: "A coordinar"
+    };
 
     if (hoursBadge) {
       if (hoursStr) {
-        hoursBadge.textContent = `Abre: ${hoursStr}`;
+        hoursBadge.textContent = `Atiende: ${hoursStr}`;
         hoursBadge.classList.remove("hidden");
       } else {
         hoursBadge.classList.add("hidden");
@@ -944,7 +984,7 @@ function openProductModal(id, initialImageId = null) {
 
   if (waLabelEl) {
     if (kind === "service") {
-      waLabelEl.textContent = "Enviar consulta con día y horario";
+      waLabelEl.textContent = "Enviar consulta con fecha y horario";
     } else if (kind === "food") {
       waLabelEl.textContent = "Enviar pedido por WhatsApp";
     } else {

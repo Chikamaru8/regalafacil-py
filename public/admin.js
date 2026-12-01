@@ -686,13 +686,72 @@ function setupPriceFormatter() {
   });
 }
 
+/* ---------- Selector visual de días y horario para Servicios ---------- */
+const ALL_WEEK_DAYS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+
+function getSelectedServiceDays() {
+  const pills = document.querySelectorAll('#serviceDaysPicker .day-pill.active');
+  return Array.from(pills).map((b) => b.dataset.day).filter(Boolean);
+}
+
+function formatServiceDaysSummary(days) {
+  if (!days.length) return 'A coordinar';
+  if (days.length === 7) return 'Todos los días';
+  const indices = days.map((d) => ALL_WEEK_DAYS.indexOf(d)).filter((i) => i >= 0).sort((a, b) => a - b);
+  let isConsecutive = indices.length >= 3;
+  for (let i = 1; i < indices.length; i++) {
+    if (indices[i] !== indices[i - 1] + 1) {
+      isConsecutive = false;
+      break;
+    }
+  }
+  if (isConsecutive) {
+    return `${ALL_WEEK_DAYS[indices[0]]} a ${ALL_WEEK_DAYS[indices[indices.length - 1]]}`;
+  }
+  return indices.map((i) => ALL_WEEK_DAYS[i]).join(', ');
+}
+
+function updateServiceSchedulePreview() {
+  const days = getSelectedServiceDays();
+  const from = $('#serviceHourFrom')?.value || '08:00';
+  const to = $('#serviceHourTo')?.value || '18:00';
+  const daysText = formatServiceDaysSummary(days);
+  const fullText = days.length ? `${daysText} · ${from} a ${to}` : `A coordinar · ${from} a ${to}`;
+
+  if ($('#serviceHoursPreview')) $('#serviceHoursPreview').textContent = `⏰ ${fullText}`;
+  if ($('#prodServiceHours')) $('#prodServiceHours').value = fullText;
+}
+
+function setServiceScheduleControls(days = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie'], from = '08:00', to = '18:00') {
+  const cleanDays = Array.isArray(days) && days.length ? days : ['Lun', 'Mar', 'Mié', 'Jue', 'Vie'];
+  document.querySelectorAll('#serviceDaysPicker .day-pill').forEach((btn) => {
+    btn.classList.toggle('active', cleanDays.includes(btn.dataset.day));
+  });
+  if ($('#serviceHourFrom')) $('#serviceHourFrom').value = from || '08:00';
+  if ($('#serviceHourTo')) $('#serviceHourTo').value = to || '18:00';
+  updateServiceSchedulePreview();
+}
+
+document.querySelectorAll('#serviceDaysPicker .day-pill').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    btn.classList.toggle('active');
+    updateServiceSchedulePreview();
+  });
+});
+$('#serviceHourFrom')?.addEventListener('change', updateServiceSchedulePreview);
+$('#serviceHourTo')?.addEventListener('change', updateServiceSchedulePreview);
+
 /* ---------- Tipo de publicación dinámico (Producto / Servicio / Gastronomía) ---------- */
 function syncItemTypeFields() {
   const typeSel = $('#prodItemType');
   const serviceBox = $('#serviceFieldsBox');
   const variantsBox = $('#variantsContainerSection');
   const giftTagsWrap = $('#giftTagsFieldWrap');
+  const modeSwitch = $('#modalModeSwitch');
+  const aiSec = $('#aiModeSection');
+  const accOffer = $('#accOffer');
   const titleEl = $('#productModalTitle');
+  const aiTitleEl = $('#aiSectionTitle');
   const step1Title = $('#step1Title');
   const step2Title = $('#step2Title');
   const step3Title = $('#step3Title');
@@ -700,6 +759,8 @@ function syncItemTypeFields() {
   const nameInput = $('#prodName');
   const priceLabel = $('#prodPriceLabel');
   const priceInput = $('#prodPrice');
+  const shortDetailLabel = $('#prodShortDetailLabel');
+  const shortDetailInput = $('#prodShortDetail');
   const descLabel = $('#prodDescLabel');
   const descInput = $('#prodDesc');
 
@@ -710,6 +771,14 @@ function syncItemTypeFields() {
   if (serviceBox) serviceBox.hidden = val !== 'service';
   if (variantsBox) variantsBox.hidden = val !== 'product';
   if (giftTagsWrap) giftTagsWrap.hidden = val !== 'product';
+  if (modeSwitch) modeSwitch.hidden = val === 'service';
+  if (accOffer) {
+    accOffer.hidden = val === 'service';
+    if (val === 'service') accOffer.open = false;
+  }
+  if (val === 'service' && aiSec) {
+    setProductModalMode('manual');
+  }
 
   if (val === 'service') {
     if (titleEl) titleEl.textContent = isEditing ? 'Editar servicio' : '🔧 Nuevo servicio';
@@ -723,10 +792,13 @@ function syncItemTypeFields() {
       priceInput.required = false;
       priceInput.placeholder = 'Ej: 120.000 (o dejá vacío)';
     }
+    if (shortDetailLabel) shortDetailLabel.textContent = 'Frase corta (opcional)';
+    if (shortDetailInput) shortDetailInput.placeholder = 'Ej: Visita a domicilio · Presupuesto sin costo · Garantía';
     if (descLabel) descLabel.textContent = '¿Qué incluye tu servicio?';
-    if (descInput) descInput.placeholder = 'Ej: Instalación, mantenimiento, visita a domicilio, garantía...';
+    if (descInput) descInput.placeholder = 'Ej: Instalación, mantenimiento, reparación a domicilio...';
   } else if (val === 'food') {
     if (titleEl) titleEl.textContent = isEditing ? 'Editar plato / combo' : '🍔 Nuevo plato / combo';
+    if (aiTitleEl) aiTitleEl.textContent = '🤖 Cargar varios platos del menú con IA';
     if (step1Title) step1Title.textContent = '📸 Paso 1 · Fotos del plato o combo';
     if (step2Title) step2Title.textContent = '🍔 Paso 2 · ¿Qué comida vendés y cuánto cuesta?';
     if (step3Title) step3Title.textContent = '📝 Paso 3 · Ingredientes o detalle corto';
@@ -737,10 +809,13 @@ function syncItemTypeFields() {
       priceInput.required = true;
       priceInput.placeholder = 'Ej: 45.000';
     }
+    if (shortDetailLabel) shortDetailLabel.textContent = 'Acompañamiento / porción (opcional)';
+    if (shortDetailInput) shortDetailInput.placeholder = 'Ej: Para 2 personas · Incluye papas fritas · Delivery';
     if (descLabel) descLabel.textContent = 'Descripción breve';
-    if (descInput) descInput.placeholder = 'Ej: Masa casera, doble queso, incluye papas fritas...';
+    if (descInput) descInput.placeholder = 'Ej: Masa casera, doble queso, salsa artesanal...';
   } else {
     if (titleEl) titleEl.textContent = isEditing ? 'Editar producto' : '🎁 Nuevo producto';
+    if (aiTitleEl) aiTitleEl.textContent = '🤖 Autocompletar productos con Inteligencia Artificial';
     if (step1Title) step1Title.textContent = '📸 Paso 1 · Fotos y variantes de color';
     if (step2Title) step2Title.textContent = '🏷️ Paso 2 · ¿Qué vendés y cuánto cuesta?';
     if (step3Title) step3Title.textContent = '🎯 Paso 3 · Público, edades y descripción';
@@ -751,6 +826,8 @@ function syncItemTypeFields() {
       priceInput.required = true;
       priceInput.placeholder = '150.000';
     }
+    if (shortDetailLabel) shortDetailLabel.textContent = 'Frase gancho corta (opcional)';
+    if (shortDetailInput) shortDetailInput.placeholder = 'Ej: Original en caja · Garantía · Entrega en el día';
     if (descLabel) descLabel.textContent = 'Descripción comercial';
     if (descInput) descInput.placeholder = 'Contá qué incluye, medidas, marca o por qué es una excelente opción...';
   }
@@ -1048,8 +1125,36 @@ function resetAiAssistantUi() {
   setProductModalMode('manual');
 }
 
-function buildAiPrompt(city, phone, sellerName) {
+function buildAiPrompt(city, phone, sellerName, itemType = 'product') {
   const categoriesList = (state.data?.categories || []).map((c) => c.name).join(', ') || 'General';
+  if (itemType === 'food') {
+    return [
+      'Respondé ÚNICAMENTE con el código JSON dentro de un bloque de código Markdown (```json ... ```), sin texto ni explicaciones antes ni después.',
+      'Actuá como redactor gastronómico para RegaláFácil PY (Paraguay). Analizá cada foto de plato, combo o carta de menú.',
+      'REGLAS ESTRICTAS:',
+      '- Extraé cada plato/combo con su nombre apetitoso, precio en guaraníes (0 si no se lee) e ingredientes principales en máximo 150 caracteres.',
+      '- En "detalle_corto" poné porción o acompañamiento en máximo 65 caracteres (ej: "Para 2 personas · Incluye papas").',
+      `Usá esta ciudad: "${city}". Teléfono: "${phone}"${sellerName ? ` (Local: ${sellerName})` : ''}.`,
+      `Categorías disponibles: ${categoriesList}.`,
+      JSON.stringify({
+        productos: [
+          {
+            nombre: 'Nombre del plato o combo',
+            detalle_corto: 'Porción o acompañamiento corto',
+            descripcion: 'Ingredientes principales o descripción breve y apetitosa.',
+            precio: 45000,
+            tiene_oferta: false,
+            precio_anterior: null,
+            categoria: '',
+            ciudad: city,
+            telefono: phone,
+            requiere_revision: false
+          }
+        ]
+      }, null, 2)
+    ].join('\n');
+  }
+
   return [
     'Respondé ÚNICAMENTE con el código JSON dentro de un bloque de código Markdown (```json ... ```), sin texto ni explicaciones antes ni después, para que aparezca el botón de Copiar. Usá esta estructura:',
     'Actuá como redactor comercial experto para la tienda RegaláFácil PY (Paraguay). Analizá cada foto de forma independiente.',
@@ -1200,7 +1305,8 @@ function setupAiAssistantControls() {
         }
       }
 
-      const promptText = buildAiPrompt(city, phone, selectedSeller?.name || '');
+      const itemTypeVal = $('#prodItemType')?.value || 'product';
+      const promptText = buildAiPrompt(city, phone, selectedSeller?.name || '', itemTypeVal);
       if ($('#aiPromptOutput')) $('#aiPromptOutput').value = promptText;
 
       try {
@@ -1238,7 +1344,7 @@ function setupAiAssistantControls() {
     createAllBtn.addEventListener('click', async () => {
       try {
         const items = parseAiJsonText($('#aiJsonInput')?.value || '');
-        if (!items.length) throw new Error('No hay productos en el JSON.');
+        if (!items.length) throw new Error('No hay publicaciones en el JSON.');
 
         const sellerIdVal = isSellerSession()
           ? Number(state.data?.session?.sellerId)
@@ -1784,7 +1890,11 @@ function openProductModal(prod = null, defaultType = 'product') {
     const cityInput = $('#prodCity');
     if (cityInput) cityInput.value = prod.attributes?.city || getMySellerRecord()?.city || '';
     if ($('#prodNeighborhood')) $('#prodNeighborhood').value = prod.attributes?.neighborhood || '';
-    if ($('#prodServiceHours')) $('#prodServiceHours').value = prod.attributes?.service_hours || '';
+    setServiceScheduleControls(
+      prod.attributes?.service_days || ['Lun', 'Mar', 'Mié', 'Jue', 'Vie'],
+      prod.attributes?.service_hour_from || '08:00',
+      prod.attributes?.service_hour_to || '18:00'
+    );
     $('#prodDesc').value = prod.description || '';
     const shortDetailInput = $('#prodShortDetail');
     if (shortDetailInput) shortDetailInput.value = prod.attributes?.short_detail || '';
@@ -1808,7 +1918,7 @@ function openProductModal(prod = null, defaultType = 'product') {
     const cityInput = $('#prodCity');
     if (cityInput) cityInput.value = isSellerSession() ? (getMySellerRecord()?.city || '') : '';
     if ($('#prodNeighborhood')) $('#prodNeighborhood').value = '';
-    if ($('#prodServiceHours')) $('#prodServiceHours').value = '';
+    setServiceScheduleControls(['Lun', 'Mar', 'Mié', 'Jue', 'Vie'], '08:00', '18:00');
     const shortDetailInput = $('#prodShortDetail');
     if (shortDetailInput) shortDetailInput.value = '';
     $('#prodTags').querySelectorAll('input[type="checkbox"]').forEach((cb) => { cb.checked = false; });
@@ -1971,7 +2081,7 @@ $('#productForm').addEventListener('submit', async (e) => {
       throw new Error('Ingresá el precio.');
     }
 
-    const offerPrice = digitsToInt($('#prodOfferPrice').value);
+    const offerPrice = itemTypeVal === 'service' ? 0 : digitsToInt($('#prodOfferPrice').value);
     let offerEnds = null;
 
     if (offerPrice > 0) {
@@ -2000,6 +2110,9 @@ $('#productForm').addEventListener('submit', async (e) => {
     const neighborhoodVal = itemTypeVal === 'service'
       ? String($('#prodNeighborhood')?.value || '').trim().slice(0, 80)
       : '';
+    const serviceDaysVal = itemTypeVal === 'service' ? getSelectedServiceDays() : [];
+    const serviceHourFromVal = itemTypeVal === 'service' ? ($('#serviceHourFrom')?.value || '08:00') : '';
+    const serviceHourToVal = itemTypeVal === 'service' ? ($('#serviceHourTo')?.value || '18:00') : '';
     const serviceHoursVal = itemTypeVal === 'service'
       ? String($('#prodServiceHours')?.value || '').trim().slice(0, 100)
       : '';
@@ -2018,12 +2131,22 @@ $('#productForm').addEventListener('submit', async (e) => {
       ...(cityVal ? { city: cityVal } : {}),
       ...(neighborhoodVal ? { neighborhood: neighborhoodVal } : {}),
       ...(serviceHoursVal ? { service_hours: serviceHoursVal } : {}),
+      ...(itemTypeVal === 'service' ? {
+        service_days: serviceDaysVal,
+        service_hour_from: serviceHourFromVal,
+        service_hour_to: serviceHourToVal
+      } : {}),
       ...(shortDetailVal ? { short_detail: shortDetailVal } : {}),
       ...(sellerIdVal ? { seller_id: sellerIdVal } : {})
     };
     if (!cityVal) delete nextAttrs.city;
     if (!neighborhoodVal) delete nextAttrs.neighborhood;
     if (!serviceHoursVal) delete nextAttrs.service_hours;
+    if (itemTypeVal !== 'service') {
+      delete nextAttrs.service_days;
+      delete nextAttrs.service_hour_from;
+      delete nextAttrs.service_hour_to;
+    }
     if (!shortDetailVal) delete nextAttrs.short_detail;
     if (!sellerIdVal) delete nextAttrs.seller_id;
 
