@@ -6,6 +6,18 @@ let currentProduct = null;
 let pendingRef = "";
 let currentActiveImageId = null;
 
+// Estado de selección de horario para servicios antes de enviar a WhatsApp
+let serviceSchedule = {
+  day: "",
+  slot: "A coordinar"
+};
+
+// Estado de pedido rápido para gastronomía (cantidades por product.id y nota corta)
+let foodOrder = {
+  quantities: {},
+  note: ""
+};
+
 const formatGs = amount => "Gs. " + Number(amount || 0).toLocaleString('es-PY');
 const IMG_VER = Date.now();
 
@@ -28,6 +40,63 @@ function getProductSeller(product) {
 function getProductPhone(product) {
   const owner = getProductSeller(product);
   return normalizePhone(owner?.phone || appData.settings.business?.default_phone || "595994354894");
+}
+
+function getProductOwnerKey(product) {
+  const owner = getProductSeller(product);
+  if (owner?.id != null) return `seller_${owner.id}`;
+  if (owner?.slug) return `slug_${owner.slug}`;
+  if (product?.seller_id != null) return `seller_${product.seller_id}`;
+  if (product?.attributes?.seller_id != null) return `seller_${product.attributes.seller_id}`;
+  return "default_store";
+}
+
+// ---------- Tipo de publicación (producto / servicio / gastronomía) ----------
+function getItemKind(product) {
+  const rawType = String(
+    product?.attributes?.item_type ||
+    product?.attributes?.type ||
+    product?.item_type ||
+    ""
+  ).toLowerCase().trim();
+
+  if (["service", "servicio", "servicios"].includes(rawType)) return "service";
+  if (["food", "gastronomy", "gastronomia", "gastronomía", "comida", "comidas"].includes(rawType)) return "food";
+  if (["product", "producto", "productos", "gift", "regalo"].includes(rawType)) return "product";
+
+  const catObj = (appData.categories || []).find(c => String(c.id) === String(product?.category_id));
+  const catName = String(catObj?.name || "").toLowerCase();
+  const text = `${catName} ${product?.name || ""} ${product?.description || ""}`.toLowerCase();
+
+  if (/\b(plomer[ií]a|electricidad|electricista|aire acondicionado|t[eé]cnico|limpieza|peluquer[ií]a|veterinari[ao]|taller|servicio|reparaci[oó]n|instalaci[oó]n|flete|mudanza)\b/.test(text)) {
+    return "service";
+  }
+  if (/\b(pizza|pizzer[ií]a|hamburguesa|hamburgueser[ií]a|lomo|empanada|minuta|gastronom[ií]a|combo|bebida|almuerzo|cena|merienda)\b/.test(text)) {
+    return "food";
+  }
+  return "product";
+}
+
+function getItemKindBadge(kind) {
+  if (kind === "service") return { label: "Servicio", emoji: "🔧", cls: "bg-sky-100 text-sky-800 border-sky-200" };
+  if (kind === "food") return { label: "Gastronomía", emoji: "🍔", cls: "bg-amber-100 text-amber-800 border-amber-200" };
+  return { label: "Producto", emoji: "🎁", cls: "bg-rose-50 text-brand-700 border-rose-200" };
+}
+
+function getLocationLabel(product) {
+  const city = String(product?.attributes?.city || "").trim();
+  const neighborhood = String(product?.attributes?.neighborhood || product?.attributes?.barrio || "").trim();
+  if (city && neighborhood) return `${city} · ${neighborhood}`;
+  return city || neighborhood || "";
+}
+
+function getServiceHoursLabel(product) {
+  return String(
+    product?.attributes?.service_hours ||
+    product?.attributes?.hours ||
+    product?.attributes?.schedule ||
+    ""
+  ).trim();
 }
 
 // ---------- Almacenamiento local seguro ----------
@@ -84,6 +153,46 @@ function getColorObjects(p) {
   }).filter(c => c.name);
 }
 
+// ---------- Gastronomía: ítems del mismo local y resumen de pedido ----------
+function getLocalFoodItems(product) {
+  const ownerKey = getProductOwnerKey(product);
+  const all = appData.products || [];
+  const sameStoreFood = all.filter(p => getItemKind(p) === "food" && getProductOwnerKey(p) === ownerKey);
+  if (sameStoreFood.length > 0) return sameStoreFood;
+  return [product];
+}
+
+function getSelectedFoodLines(mainProduct) {
+  const items = getLocalFoodItems(mainProduct);
+  const lines = [];
+  for (const item of items) {
+    const qty = Math.max(0, Number(foodOrder.quantities[item.id] || 0));
+    if (qty > 0) {
+      const unitPrice = getEffectivePrice(item);
+      lines.push({
+        product: item,
+        qty,
+        unitPrice,
+        subtotal: unitPrice * qty
+      });
+    }
+  }
+  if (!lines.length) {
+    const fallbackPrice = getEffectivePrice(mainProduct);
+    lines.push({
+      product: mainProduct,
+      qty: 1,
+      unitPrice: fallbackPrice,
+      subtotal: fallbackPrice
+    });
+  }
+  return lines;
+}
+
+function getFoodTotal(mainProduct) {
+  return getSelectedFoodLines(mainProduct).reduce((acc, line) => acc + line.subtotal, 0);
+}
+
 // ---------- WhatsApp y registro del pedido ----------
 function buildWhatsAppUrl(product, price, ref) {
   const owner = getProductSeller(product);
@@ -93,11 +202,63 @@ function buildWhatsAppUrl(product, price, ref) {
   const colors = getColorObjects(product);
   const images = product.images || (product.image_ids ? product.image_ids.map(id => ({ id })) : []);
   const activeImgIndex = images.findIndex(img => String(img.id) === String(currentActiveImageId));
+  const kind = getItemKind(product);
+  const loc = getLocationLabel(product);
+
+  if (kind === "service") {
+    let message = `¡Hola${sellerName}! Consulto por este servicio en *${BRAND_NAME}*:\n\n`;
+    message += `🔖 Ref: *#${ref}*\n`;
+    message += `🔧 Servicio: *${product.name}*\n`;
+    if (Number(price) > 0) {
+      message += `💰 Referencia: *${formatGs(price)}*\n`;
+    }
+    if (loc) {
+      message += `📍 Zona: *${loc}*\n`;
+    }
+    if (serviceSchedule.day) {
+      message += `📅 Día sugerido: *${serviceSchedule.day}*\n`;
+    }
+    if (serviceSchedule.slot) {
+      message += `⏰ Horario sugerido: *${serviceSchedule.slot}*\n`;
+    }
+    if (product.description && String(product.description).trim()) {
+      message += `📝 Detalle: ${String(product.description).trim()}\n`;
+    }
+    message += `\n🔗 Ver publicación: ${productUrl}\n\n`;
+    message += `¿Tenés disponibilidad en ese día y horario o qué horario me recomendás?`;
+    return `https://wa.me/${getProductPhone(product)}?text=${encodeURIComponent(message)}`;
+  }
+
+  if (kind === "food") {
+    const lines = getSelectedFoodLines(product);
+    const total = lines.reduce((sum, l) => sum + l.subtotal, 0);
+    let message = `¡Hola${sellerName}! Quiero hacer este pedido en *${BRAND_NAME}*:\n\n`;
+    message += `🔖 Ref: *#${ref}*\n`;
+    message += `🍔 Pedido:\n`;
+    for (const l of lines) {
+      message += `• ${l.qty}x *${l.product.name}* (${formatGs(l.subtotal)})\n`;
+    }
+    if (total > 0) {
+      message += `💰 Total estimado: *${formatGs(total)}*\n`;
+    }
+    if (loc) {
+      message += `📍 Zona: *${loc}*\n`;
+    }
+    if (foodOrder.note && String(foodOrder.note).trim()) {
+      message += `📝 Aclaración: ${String(foodOrder.note).trim()}\n`;
+    }
+    message += `\n🔗 Ver local/ítem: ${productUrl}\n\n`;
+    message += `¿Está disponible para pedir ahora y cómo coordinamos?`;
+    return `https://wa.me/${getProductPhone(product)}?text=${encodeURIComponent(message)}`;
+  }
 
   let message = `¡Hola${sellerName}! Me interesa este producto de *${BRAND_NAME}*:\n\n`;
   message += `🔖 Ref: *#${ref}*\n`;
   message += `🛍️ Producto: *${product.name}*\n`;
   message += `💰 Precio: *${formatGs(price)}*\n`;
+  if (loc) {
+    message += `📍 Zona: *${loc}*\n`;
+  }
 
   if (product.description && String(product.description).trim()) {
     message += `📝 Detalle: ${String(product.description).trim()}\n`;
@@ -130,6 +291,11 @@ function buildWhatsAppUrl(product, price, ref) {
 function registerLead(ref, product) {
   try {
     const owner = getProductSeller(product);
+    const kind = getItemKind(product);
+    const items = kind === "food"
+      ? getSelectedFoodLines(product).map(l => ({ product_id: l.product.id, qty: l.qty }))
+      : [{ product_id: product.id, qty: 1 }];
+
     fetch('/api/leads', {
       method: 'POST',
       keepalive: true,
@@ -138,7 +304,7 @@ function registerLead(ref, product) {
         ref,
         seller_slug: owner?.slug || vslug || '',
         visitor_id: getVisitorId(),
-        items: [{ product_id: product.id, qty: 1 }]
+        items
       })
     }).catch(() => {});
   } catch {}
@@ -270,7 +436,6 @@ async function initCatalog() {
     lucide.createIcons();
   }
 
-  // Abrir automaticamente si viene con parametro ?p=ID (y opcionalmente &img=ID_FOTO)
   const urlParams = new URLSearchParams(location.search);
   const prodId = urlParams.get('p');
   const imgIdParam = urlParams.get('img');
@@ -329,6 +494,31 @@ function getGiftMatchScore(product, giftContext) {
   return score;
 }
 
+function getSearchMatchScore(product, query) {
+  if (!query) return 0;
+  const kind = getItemKind(product);
+  const catObj = (appData.categories || []).find(c => String(c.id) === String(product.category_id));
+  const owner = getProductSeller(product);
+  const hay = [
+    product.name || "",
+    product.description || "",
+    product.attributes?.short_detail || "",
+    product.attributes?.neighborhood || "",
+    product.attributes?.barrio || "",
+    catObj?.name || "",
+    owner?.name || "",
+    kind
+  ].join(" ").toLowerCase();
+
+  if (!hay.includes(query)) return -1;
+
+  let score = 1;
+  if (String(product.name || "").toLowerCase().includes(query)) score += 4;
+  if (String(catObj?.name || "").toLowerCase().includes(query)) score += 3;
+  if (kind === "service") score += 2;
+  return score;
+}
+
 function renderProducts() {
   const grid = document.getElementById("productGrid");
   const emptyState = document.getElementById("emptyState");
@@ -337,7 +527,7 @@ function renderProducts() {
   const resetDesk = document.getElementById("resetHeaderBtnDesktop");
 
   let list = (appData.products || []).filter(p => {
-    const matchesSearch = state.search === "" || (p.name + ' ' + (p.description || '') + ' ' + (p.attributes?.short_detail || '')).toLowerCase().includes(state.search);
+    const matchesSearch = state.search === "" || getSearchMatchScore(p, state.search) >= 0;
     const matchesCat = state.categoryId === "" || String(p.category_id) === String(state.categoryId);
     const price = getEffectivePrice(p);
     const matchesBudget = state.maxBudget === 0 || price <= state.maxBudget;
@@ -379,6 +569,8 @@ function renderProducts() {
     list.sort((a, b) => getEffectivePrice(b) - getEffectivePrice(a));
   } else if (state.sort === "name_asc") {
     list.sort((a, b) => String(a.name).localeCompare(String(b.name), 'es'));
+  } else if (state.search !== "") {
+    list.sort((a, b) => getSearchMatchScore(b, state.search) - getSearchMatchScore(a, state.search));
   }
 
   const hasActiveFilter = state.search !== "" || state.categoryId !== "" || state.maxBudget > 0 || state.cities.length > 0 || state.giftContext !== null;
@@ -401,13 +593,21 @@ function renderProducts() {
     const imgUrl = p.image_ids && p.image_ids.length ? `/api/image/${p.image_ids[0]}?v=${IMG_VER}` : 'https://placehold.co/400x400/f1f5f9/64748b?text=Sin+Foto';
     const catObj = (appData.categories || []).find(c => c.id === p.category_id);
     const catStr = catObj ? catObj.name : 'General';
-    const cityStr = String(p?.attributes?.city || '').trim();
+    const locStr = getLocationLabel(p);
+    const kind = getItemKind(p);
+    const kindBadge = getItemKindBadge(kind);
+    const hoursStr = kind === "service" ? getServiceHoursLabel(p) : "";
     const customBadge = p.attributes?.badge ? String(p.attributes.badge).trim() : '';
+
     const badgeHtml = hasOffer
       ? `<span class="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-brand-600 text-white shadow-sm">Oferta</span>`
       : (customBadge
           ? `<span class="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-white/95 text-slate-800 shadow-xs">${esc(customBadge)}</span>`
           : '');
+
+    const ctaLabel = kind === "service"
+      ? "Elegir día y horario"
+      : (kind === "food" ? "Pedir / Elegir cantidades" : "Me interesa");
 
     return `
       <article
@@ -418,24 +618,28 @@ function renderProducts() {
         <div class="relative aspect-square bg-[#F6F1EE] overflow-hidden">
           <img src="${imgUrl}" alt="${esc(p.name)}" loading="lazy" class="w-full h-full object-cover hover:scale-105 transition duration-300">
           ${badgeHtml}
+          <span class="absolute bottom-2 right-2 px-2 py-0.5 rounded-full text-[10px] font-bold border shadow-2xs ${kindBadge.cls}">
+            ${kindBadge.emoji} ${esc(kindBadge.label)}
+          </span>
         </div>
 
         <div class="p-3.5 flex-1 flex flex-col justify-between gap-2">
           <div>
-            <span class="text-[10px] font-semibold text-slate-500 uppercase tracking-wide">${esc(catStr)}${cityStr ? ` · ${esc(cityStr)}` : ''}</span>
+            <span class="text-[10px] font-semibold text-slate-500 uppercase tracking-wide block truncate">${esc(catStr)}${locStr ? ` · ${esc(locStr)}` : ''}</span>
             <h4 class="font-display font-bold text-xs sm:text-sm text-slate-900 line-clamp-2 leading-snug mt-0.5">
               ${esc(p.name)}
             </h4>
+            ${hoursStr ? `<p class="text-[10px] font-semibold text-sky-700 mt-1 truncate">⏰ ${esc(hoursStr)}</p>` : ''}
           </div>
 
           <div class="pt-1">
             <div class="flex items-baseline gap-1.5">
-              <p class="font-display font-extrabold text-sm sm:text-base text-brand-600">${formatGs(price)}</p>
+              <p class="font-display font-extrabold text-sm sm:text-base text-brand-600">${price > 0 ? formatGs(price) : 'A consultar'}</p>
               ${hasOffer ? `<s class="text-[11px] text-slate-400">${formatGs(p.price_gs)}</s>` : ''}
             </div>
             <div class="mt-2.5 w-full py-2.5 px-3 rounded-xl bg-whatsapp-500 hover:bg-whatsapp-600 text-white font-bold text-xs shadow-sm shadow-emerald-500/20 flex items-center justify-center gap-1.5 transition">
               <i data-lucide="message-circle" class="w-3.5 h-3.5"></i>
-              <span>Me interesa</span>
+              <span>${esc(ctaLabel)}</span>
             </div>
           </div>
         </div>
@@ -519,6 +723,196 @@ function resetAllFilters() {
   if (firstC) setCategoryFilter("", firstC);
 }
 
+// ---------- Selector de día y horario para Servicios dentro del modal ----------
+function getServicePickerElement() {
+  let box = document.getElementById("serviceScheduleBox");
+  if (box) return box;
+
+  const bulletsEl = document.getElementById("modalBullets");
+  const infoCard = bulletsEl ? bulletsEl.closest(".bg-\\[\\#FAF7F5\\]") : null;
+  if (!infoCard || !infoCard.parentElement) return null;
+
+  box = document.createElement("div");
+  box.id = "serviceScheduleBox";
+  box.className = "hidden bg-sky-50/80 rounded-2xl p-3.5 border border-sky-200 space-y-2.5";
+  box.innerHTML = `
+    <div class="flex items-center justify-between gap-2">
+      <p class="text-[11px] font-bold uppercase tracking-wider text-sky-900">¿Cuándo te gustaría coordinar?</p>
+      <span id="serviceRefHoursBadge" class="text-[10px] font-bold text-sky-700 bg-white px-2 py-0.5 rounded-md border border-sky-200 hidden"></span>
+    </div>
+    <div class="grid grid-cols-2 gap-2">
+      <div>
+        <label for="serviceDaySelect" class="block text-[10px] font-bold text-slate-600 mb-1">Día</label>
+        <select id="serviceDaySelect" onchange="updateServiceSchedule()" class="w-full bg-white border border-sky-200 rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-800 focus:outline-none focus:border-sky-500">
+          <option value="Hoy">Hoy</option>
+          <option value="Mañana">Mañana</option>
+          <option value="Esta semana">Esta semana</option>
+          <option value="Sábado">Sábado</option>
+        </select>
+      </div>
+      <div>
+        <label for="serviceSlotSelect" class="block text-[10px] font-bold text-slate-600 mb-1">Horario</label>
+        <select id="serviceSlotSelect" onchange="updateServiceSchedule()" class="w-full bg-white border border-sky-200 rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-800 focus:outline-none focus:border-sky-500">
+          <option value="A coordinar">A coordinar</option>
+          <option value="08:00 a 09:00">08:00 a 09:00</option>
+          <option value="09:00 a 10:00">09:00 a 10:00</option>
+          <option value="10:00 a 11:00">10:00 a 11:00</option>
+          <option value="11:00 a 12:00">11:00 a 12:00</option>
+          <option value="14:00 a 15:00">14:00 a 15:00</option>
+          <option value="15:00 a 16:00">15:00 a 16:00</option>
+          <option value="16:00 a 17:00">16:00 a 17:00</option>
+          <option value="17:00 a 18:00">17:00 a 18:00</option>
+          <option value="18:00 a 19:00">18:00 a 19:00</option>
+        </select>
+      </div>
+    </div>
+  `;
+  infoCard.parentElement.appendChild(box);
+  return box;
+}
+
+function updateServiceSchedule() {
+  const dayEl = document.getElementById("serviceDaySelect");
+  const slotEl = document.getElementById("serviceSlotSelect");
+  serviceSchedule.day = dayEl ? dayEl.value : "Hoy";
+  serviceSchedule.slot = slotEl ? slotEl.value : "A coordinar";
+  updateModalWhatsappButton();
+}
+
+function configureServiceUi(product) {
+  const box = getServicePickerElement();
+  const kind = getItemKind(product);
+
+  if (kind !== "service") {
+    if (box) box.classList.add("hidden");
+    return;
+  }
+
+  if (box) {
+    box.classList.remove("hidden");
+    const dayEl = document.getElementById("serviceDaySelect");
+    const slotEl = document.getElementById("serviceSlotSelect");
+    const hoursBadge = document.getElementById("serviceRefHoursBadge");
+    const hoursStr = getServiceHoursLabel(product);
+
+    if (dayEl) dayEl.value = "Hoy";
+    if (slotEl) slotEl.value = "A coordinar";
+    serviceSchedule = { day: "Hoy", slot: "A coordinar" };
+
+    if (hoursBadge) {
+      if (hoursStr) {
+        hoursBadge.textContent = `Abre: ${hoursStr}`;
+        hoursBadge.classList.remove("hidden");
+      } else {
+        hoursBadge.classList.add("hidden");
+      }
+    }
+  }
+}
+
+// ---------- Selector rápido de cantidades para Gastronomía dentro del modal ----------
+function getFoodPickerElement() {
+  let box = document.getElementById("foodOrderBox");
+  if (box) return box;
+
+  const bulletsEl = document.getElementById("modalBullets");
+  const infoCard = bulletsEl ? bulletsEl.closest(".bg-\\[\\#FAF7F5\\]") : null;
+  if (!infoCard || !infoCard.parentElement) return null;
+
+  box = document.createElement("div");
+  box.id = "foodOrderBox";
+  box.className = "hidden bg-amber-50/80 rounded-2xl p-3.5 border border-amber-200 space-y-2.5";
+  box.innerHTML = `
+    <div class="flex items-center justify-between gap-2">
+      <p class="text-[11px] font-bold uppercase tracking-wider text-amber-900">Elegí cantidades del local</p>
+      <span id="foodSubtotalBadge" class="text-[11px] font-extrabold text-amber-900 bg-white px-2.5 py-0.5 rounded-md border border-amber-200">Gs. 0</span>
+    </div>
+    <div id="foodItemsList" class="space-y-2 max-h-44 overflow-y-auto pr-0.5"></div>
+    <div>
+      <label for="foodNoteInput" class="block text-[10px] font-bold text-slate-600 mb-1">Aclaración rápida (opcional)</label>
+      <input
+        type="text"
+        id="foodNoteInput"
+        oninput="updateFoodNote(this.value)"
+        placeholder="Ej: sin cebolla, tamaño grande..."
+        class="w-full bg-white border border-amber-200 rounded-xl px-2.5 py-2 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-amber-500"
+      >
+    </div>
+  `;
+  infoCard.parentElement.appendChild(box);
+  return box;
+}
+
+function renderFoodItemsList(mainProduct) {
+  const listEl = document.getElementById("foodItemsList");
+  const subtotalBadge = document.getElementById("foodSubtotalBadge");
+  if (!listEl) return;
+
+  const localItems = getLocalFoodItems(mainProduct);
+  listEl.innerHTML = localItems.map(item => {
+    const qty = Math.max(0, Number(foodOrder.quantities[item.id] || 0));
+    const unitPrice = getEffectivePrice(item);
+    return `
+      <div class="flex items-center justify-between gap-2 bg-white rounded-xl px-2.5 py-2 border border-amber-100">
+        <div class="min-w-0 flex-1">
+          <p class="text-xs font-bold text-slate-800 truncate">${esc(item.name)}</p>
+          <p class="text-[11px] font-semibold text-amber-800">${unitPrice > 0 ? formatGs(unitPrice) : 'A consultar'}</p>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button type="button" onclick="changeFoodQty(${item.id}, -1)" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs flex items-center justify-center cursor-pointer transition">-</button>
+          <span class="w-5 text-center text-xs font-extrabold text-slate-900">${qty}</span>
+          <button type="button" onclick="changeFoodQty(${item.id}, 1)" class="w-7 h-7 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs flex items-center justify-center cursor-pointer transition">+</button>
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  const total = getFoodTotal(mainProduct);
+  if (subtotalBadge) {
+    subtotalBadge.textContent = total > 0 ? `Total: ${formatGs(total)}` : "A consultar";
+  }
+
+  const priceEl = document.getElementById("modalPrice");
+  if (priceEl && total > 0) {
+    priceEl.textContent = formatGs(total);
+  }
+}
+
+window.changeFoodQty = function(itemId, delta) {
+  if (!currentProduct) return;
+  const nextQty = Math.max(0, Number(foodOrder.quantities[itemId] || 0) + Number(delta));
+  foodOrder.quantities[itemId] = nextQty;
+  renderFoodItemsList(currentProduct);
+  updateModalWhatsappButton();
+};
+
+window.updateFoodNote = function(val) {
+  foodOrder.note = val || "";
+  updateModalWhatsappButton();
+};
+
+function configureFoodUi(product) {
+  const box = getFoodPickerElement();
+  const kind = getItemKind(product);
+
+  if (kind !== "food") {
+    if (box) box.classList.add("hidden");
+    return;
+  }
+
+  foodOrder = {
+    quantities: { [product.id]: 1 },
+    note: ""
+  };
+
+  if (box) {
+    box.classList.remove("hidden");
+    const noteInput = document.getElementById("foodNoteInput");
+    if (noteInput) noteInput.value = "";
+    renderFoodItemsList(product);
+  }
+}
+
 function openProductModal(id, initialImageId = null) {
   const p = (appData.products || []).find(item => item.id === id);
   if (!p) return;
@@ -526,6 +920,9 @@ function openProductModal(id, initialImageId = null) {
   currentProduct = p;
   pendingRef = generateRef();
   const price = getEffectivePrice(p);
+  const kind = getItemKind(p);
+  const kindBadge = getItemKindBadge(kind);
+  const waLabelEl = document.querySelector("#modalWhatsappBtn span");
 
   const images = p.images || (p.image_ids ? p.image_ids.map(imgId => ({ id: imgId })) : []);
   const hasInitial = initialImageId && images.some(img => Number(img.id) === Number(initialImageId));
@@ -536,20 +933,41 @@ function openProductModal(id, initialImageId = null) {
 
   const catObj = (appData.categories || []).find(c => c.id === p.category_id);
 
-  document.getElementById("modalBadge").textContent = p.attributes?.badge || "Ideal regalo";
+  document.getElementById("modalBadge").textContent = p.attributes?.badge || `${kindBadge.emoji} ${kindBadge.label}`;
   document.getElementById("modalCategory").textContent = catObj ? catObj.name : "General";
   document.getElementById("modalTitle").textContent = p.name;
-  document.getElementById("modalPrice").textContent = formatGs(price);
+  document.getElementById("modalPrice").textContent = price > 0 ? formatGs(price) : "Consultar precio";
 
   syncSelectedVariantByImage(currentActiveImageId);
+  configureServiceUi(p);
+  configureFoodUi(p);
+
+  if (waLabelEl) {
+    if (kind === "service") {
+      waLabelEl.textContent = "Enviar consulta con día y horario";
+    } else if (kind === "food") {
+      waLabelEl.textContent = "Enviar pedido por WhatsApp";
+    } else {
+      waLabelEl.textContent = "Me interesa · Consultar por WhatsApp";
+    }
+  }
+
   updateModalWhatsappButton();
 
   const highlights = Array.isArray(p.attributes?.highlights) ? p.attributes.highlights.filter(Boolean) : [];
-  let bulletsHtml = "";
+  const locStr = getLocationLabel(p);
+  const hoursStr = kind === "service" ? getServiceHoursLabel(p) : "";
+  const extraMeta = [];
+  if (locStr) extraMeta.push(`<li class="flex items-start gap-2"><span class="text-brand-600 font-bold">📍</span><span><strong>Zona:</strong> ${esc(locStr)}</span></li>`);
+  if (hoursStr) extraMeta.push(`<li class="flex items-start gap-2"><span class="text-sky-700 font-bold">⏰</span><span><strong>Horario habitual:</strong> ${esc(hoursStr)}</span></li>`);
+
+  let bulletsHtml = extraMeta.join("");
   if (highlights.length > 0) {
-    bulletsHtml = highlights.map(h => `<li class="flex items-start gap-2"><span class="text-emerald-600 font-bold">✓</span><span>${esc(h)}</span></li>`).join("");
-  } else {
-    bulletsHtml = `<li class="text-slate-600">${esc(p.description || "Producto de excelente calidad y gran durabilidad.")}</li>`;
+    bulletsHtml += highlights.map(h => `<li class="flex items-start gap-2"><span class="text-emerald-600 font-bold">✓</span><span>${esc(h)}</span></li>`).join("");
+  } else if (p.description && String(p.description).trim()) {
+    bulletsHtml += `<li class="text-slate-600">${esc(p.description)}</li>`;
+  } else if (!bulletsHtml) {
+    bulletsHtml = `<li class="text-slate-600">Disponible para consultar por WhatsApp.</li>`;
   }
   document.getElementById("modalBullets").innerHTML = bulletsHtml;
 
@@ -625,8 +1043,13 @@ window.setActiveImage = function(imgId) {
 
 function updateModalWhatsappButton() {
   if (!currentProduct) return;
+  const kind = getItemKind(currentProduct);
+  const effectivePrice = kind === "food"
+    ? getFoodTotal(currentProduct)
+    : getEffectivePrice(currentProduct);
+
   document.getElementById("modalWhatsappBtn").href =
-    buildWhatsAppUrl(currentProduct, getEffectivePrice(currentProduct), pendingRef);
+    buildWhatsAppUrl(currentProduct, effectivePrice, pendingRef);
 }
 
 function closeProductModal() {

@@ -555,6 +555,12 @@ function renderProducts(products = []) {
     const active = offerActive(p);
     const isActive = p.status === 'active';
     const cityLabel = p.attributes?.city ? String(p.attributes.city).trim() : '';
+    const neighborhoodLabel = p.attributes?.neighborhood ? String(p.attributes.neighborhood).trim() : '';
+    const hoursLabel = p.attributes?.service_hours ? String(p.attributes.service_hours).trim() : '';
+    const itemType = String(p.attributes?.item_type || '').toLowerCase();
+    const typePill = itemType === 'service'
+      ? '<span class="pill">🔧 Servicio</span>'
+      : (itemType === 'food' ? '<span class="pill">🍔 Gastronomía</span>' : '');
     const shortDetail = p.attributes?.short_detail ? String(p.attributes.short_detail).trim() : '';
     const sellerId = p.seller_id || p.attributes?.seller_id ? Number(p.seller_id || p.attributes.seller_id) : null;
     const sellerObj = sellerId ? sellers.find((s) => Number(s.id) === sellerId) : null;
@@ -567,8 +573,9 @@ function renderProducts(products = []) {
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <h3 class="card-title">${escapeHtml(p.name)}</h3>
             <span class="pill ${isActive ? 'pill-ok' : 'pill-warn'}">${isActive ? 'Disponible' : 'Agotado'}</span>
+            ${typePill}
             ${sellerObj ? `<span class="pill">👤 ${escapeHtml(sellerObj.name)}</span>` : ''}
-            ${cityLabel ? `<span class="pill">${escapeHtml(cityLabel)}</span>` : ''}
+            ${cityLabel ? `<span class="pill">${escapeHtml(cityLabel)}${neighborhoodLabel ? ' · ' + escapeHtml(neighborhoodLabel) : ''}</span>` : (neighborhoodLabel ? `<span class="pill">${escapeHtml(neighborhoodLabel)}</span>` : '')}
             ${offerExpired(p) ? '<span class="pill pill-warn">Oferta vencida</span>' : ''}
           </div>
           <div class="price-row">
@@ -577,6 +584,7 @@ function renderProducts(products = []) {
                  <span class="price-strike">${fmtGs(p.price_gs)}</span>`
               : `<span class="price-main">${fmtGs(p.price_gs)}</span>`}
           </div>
+          ${hoursLabel ? `<p class="muted" style="margin:2px 0 0;font-weight:600;">⏰ ${escapeHtml(hoursLabel)}</p>` : ''}
           ${shortDetail ? `<p class="muted" style="margin:2px 0 0;font-weight:600;">✦ ${escapeHtml(shortDetail)}</p>` : ''}
           ${active ? `<p class="muted" style="margin:2px 0 0;">Oferta hasta ${fmtDate(p.offer_ends_at)}</p>` : ''}
           ${p.description ? `<p class="muted" style="margin:4px 0 0;">${escapeHtml(p.description)}</p>` : ''}
@@ -642,6 +650,16 @@ function setupPriceFormatter() {
     e.target.value = digits ? dots(digits) : '';
   });
 }
+
+/* ---------- Tipo de publicación (Producto / Servicio / Gastronomía) ---------- */
+function syncItemTypeFields() {
+  const typeSel = $('#prodItemType');
+  const serviceBox = $('#serviceFieldsBox');
+  if (!typeSel || !serviceBox) return;
+  serviceBox.hidden = typeSel.value !== 'service';
+}
+
+$('#prodItemType')?.addEventListener('change', syncItemTypeFields);
 
 /* ---------- Pedidos, métricas, filtros y exportación Excel ---------- */
 const LEAD_LABELS = { new: 'Nuevo', chatting: 'Conversando', sold: 'Vendido', lost: 'Perdido' };
@@ -936,7 +954,7 @@ function resetAiAssistantUi() {
 function buildAiPrompt(city, phone, sellerName) {
   const categoriesList = (state.data?.categories || []).map((c) => c.name).join(', ') || 'General';
   return [
-    'Respondé ÚNICAMENTE con el código JSON dentro de un bloque de código Markdown JSON.stringify(...), sin texto ni explicaciones antes ni después, para que aparezca el botón de Copiar. Usá esta estructura:',
+    'Respondé ÚNICAMENTE con el código JSON dentro de un bloque de código Markdown (```json ... ```), sin texto ni explicaciones antes ni después, para que aparezca el botón de Copiar. Usá esta estructura:',
     'Actuá como redactor comercial experto para la tienda RegaláFácil PY (Paraguay). Analizá cada foto de forma independiente.',
     'REGLAS ESTRICTAS:',
     '- NO describas lo obvio de la imagen (NO digas "frasco azul", "caja original azul", "en la foto se ve...", ni pongas "[Foto #1]").',
@@ -1651,6 +1669,7 @@ function openProductModal(prod = null) {
   if (prod) {
     $('#productModalTitle').textContent = 'Editar producto';
     $('#prodId').value = prod.id;
+    if ($('#prodItemType')) $('#prodItemType').value = prod.attributes?.item_type || 'product';
     $('#prodName').value = prod.name || '';
     $('#prodPrice').value = dots(prod.price_gs);
     const hasOffer = offerActive(prod);
@@ -1666,6 +1685,8 @@ function openProductModal(prod = null) {
     }
     const cityInput = $('#prodCity');
     if (cityInput) cityInput.value = prod.attributes?.city || getMySellerRecord()?.city || '';
+    if ($('#prodNeighborhood')) $('#prodNeighborhood').value = prod.attributes?.neighborhood || '';
+    if ($('#prodServiceHours')) $('#prodServiceHours').value = prod.attributes?.service_hours || '';
     $('#prodDesc').value = prod.description || '';
     const shortDetailInput = $('#prodShortDetail');
     if (shortDetailInput) shortDetailInput.value = prod.attributes?.short_detail || '';
@@ -1681,6 +1702,7 @@ function openProductModal(prod = null) {
     $('#productModalTitle').textContent = 'Nuevo producto';
     $('#productForm').reset();
     $('#prodId').value = '';
+    if ($('#prodItemType')) $('#prodItemType').value = 'product';
     $('#prodStatus').value = 'active';
     const sellerSelect = $('#prodSeller');
     if (sellerSelect) {
@@ -1688,6 +1710,8 @@ function openProductModal(prod = null) {
     }
     const cityInput = $('#prodCity');
     if (cityInput) cityInput.value = isSellerSession() ? (getMySellerRecord()?.city || '') : '';
+    if ($('#prodNeighborhood')) $('#prodNeighborhood').value = '';
+    if ($('#prodServiceHours')) $('#prodServiceHours').value = '';
     const shortDetailInput = $('#prodShortDetail');
     if (shortDetailInput) shortDetailInput.value = '';
     $('#prodTags').querySelectorAll('input[type="checkbox"]').forEach((cb) => { cb.checked = false; });
@@ -1699,6 +1723,7 @@ function openProductModal(prod = null) {
     if ($('#accOffer')) $('#accOffer').open = false;
   }
 
+  syncItemTypeFields();
   $('#productModal').showModal();
 }
 
@@ -1840,15 +1865,18 @@ $('#productForm').addEventListener('submit', async (e) => {
 
   try {
     const idVal = Number($('#prodId').value);
+    const itemTypeVal = $('#prodItemType')?.value || 'product';
 
     const price = digitsToInt($('#prodPrice').value);
-    if (!(price > 0)) throw new Error('Ingresá el precio del producto.');
+    if (itemTypeVal === 'product' && !(price > 0)) {
+      throw new Error('Ingresá el precio del producto.');
+    }
 
     const offerPrice = digitsToInt($('#prodOfferPrice').value);
     let offerEnds = null;
 
     if (offerPrice > 0) {
-      if (offerPrice >= price) throw new Error('El precio de oferta debe ser menor al precio normal.');
+      if (price > 0 && offerPrice >= price) throw new Error('El precio de oferta debe ser menor al precio normal.');
       const endsVal = $('#prodOfferEnds').value;
       if (!endsVal) throw new Error('Indicá hasta cuándo vale la oferta (dentro del Paso 4 Oferta).');
       offerEnds = Math.floor(new Date(endsVal).getTime() / 1000);
@@ -1867,6 +1895,8 @@ $('#productForm').addEventListener('submit', async (e) => {
       .filter((v) => v.name);
 
     const cityVal = String($('#prodCity')?.value || '').trim().slice(0, 80);
+    const neighborhoodVal = String($('#prodNeighborhood')?.value || '').trim().slice(0, 80);
+    const serviceHoursVal = String($('#prodServiceHours')?.value || '').trim().slice(0, 100);
     const shortDetailVal = String($('#prodShortDetail')?.value || '').trim().slice(0, 90);
     const sellerIdVal = isSellerSession()
       ? Number(state.data?.session?.sellerId)
@@ -1877,12 +1907,17 @@ $('#productForm').addEventListener('submit', async (e) => {
       : {};
     const nextAttrs = {
       ...baseAttrs,
+      item_type: itemTypeVal,
       colors,
       ...(cityVal ? { city: cityVal } : {}),
+      ...(neighborhoodVal ? { neighborhood: neighborhoodVal } : {}),
+      ...(serviceHoursVal ? { service_hours: serviceHoursVal } : {}),
       ...(shortDetailVal ? { short_detail: shortDetailVal } : {}),
       ...(sellerIdVal ? { seller_id: sellerIdVal } : {})
     };
     if (!cityVal) delete nextAttrs.city;
+    if (!neighborhoodVal) delete nextAttrs.neighborhood;
+    if (!serviceHoursVal) delete nextAttrs.service_hours;
     if (!shortDetailVal) delete nextAttrs.short_detail;
     if (!sellerIdVal) delete nextAttrs.seller_id;
 

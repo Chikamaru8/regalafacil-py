@@ -31,7 +31,9 @@
     #productModal details.opt-accordion[open] > summary{border-bottom:1px solid #f1f5f9;background:#fffbeb;border-radius:16px 16px 0 0}
     #productModal details.opt-accordion[open] > summary::after{content:'－';color:#e11d48}
     #productModal .opt-body{padding:14px 16px;display:flex;flex-direction:column;gap:12px}
-   #productModal .tags-master-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    #productModal .service-box{background:#f0f9ff;border:1px solid #bae6fd;border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:10px}
+    #productModal .service-box-title{margin:0;font-size:11.5px;font-weight:800;color:#0369a1;text-transform:uppercase;letter-spacing:.04em}
+    #productModal .tags-master-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
     #productModal .tag-group-box{background:#f8fafc;border:1px solid #e2e8f0;border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px}
     #productModal .tag-group-box.full-span{grid-column:1 / -1}
     #productModal .tag-group-title{font-size:11.5px;font-weight:800;color:#334155;text-transform:uppercase;letter-spacing:.04em;margin:0;display:flex;align-items:center;gap:5px}
@@ -537,22 +539,46 @@
 
         <!-- PASO 2: DATOS DEL PRODUCTO Y PRECIO -->
         <div class="form-block">
-          <p class="step-badge">🏷️ Paso 2 · ¿Qué vendés y cuánto cuesta?</p>
-
-          <label class="field">
-            <span>Nombre del producto *</span>
-            <input type="text" id="prodName" required placeholder="Ej: Termo Stanley 1L / Juego de Herramientas / Perfume..." />
-          </label>
+          <p class="step-badge">🏷️ Paso 2 · ¿Qué ofrecés y cuánto cuesta?</p>
 
           <div class="grid-2">
             <label class="field">
-              <span>Precio normal (Gs.) *</span>
-              <input type="number" id="prodPrice" min="1" step="1" required placeholder="150.000" />
+              <span>Tipo de publicación</span>
+              <select id="prodItemType">
+                <option value="product">🎁 Producto / Regalo</option>
+                <option value="service">🔧 Servicio</option>
+                <option value="food">🍔 Gastronomía</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Nombre del producto o servicio *</span>
+              <input type="text" id="prodName" required placeholder="Ej: Termo Stanley / Plomería / Pizza..." />
+            </label>
+          </div>
+
+          <div class="grid-2">
+            <label class="field">
+              <span>Precio normal o referencia (Gs.) *</span>
+              <input type="number" id="prodPrice" min="0" step="1" required placeholder="150.000" />
             </label>
             <label class="field">
               <span>Categoría *</span>
               <select id="prodCategory"></select>
             </label>
+          </div>
+
+          <div id="serviceFieldsBox" class="service-box" hidden>
+            <p class="service-box-title">🔧 Datos de atención para Servicios</p>
+            <div class="grid-2">
+              <label class="field">
+                <span>Barrio / Zona de referencia</span>
+                <input type="text" id="prodNeighborhood" placeholder="Ej: Centro, Villa Bonita..." />
+              </label>
+              <label class="field">
+                <span>Horario habitual de atención</span>
+                <input type="text" id="prodServiceHours" placeholder="Ej: Lun a Vie · 08:00 a 18:00" />
+              </label>
+            </div>
           </div>
 
           <label class="field">
