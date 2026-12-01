@@ -406,8 +406,8 @@ function applyRoleUi() {
   const ownerHelp = $('#prodOwnerHelp');
   if (ownerHelp) {
     ownerHelp.textContent = isSeller
-      ? 'Tus productos se publican automáticamente con tu tienda y tu WhatsApp.'
-      : 'Los pedidos de este producto irán directo al WhatsApp del vendedor elegido (si queda vacío, van al administrador).';
+      ? 'Tus publicaciones salen automáticamente con tu tienda y tu WhatsApp.'
+      : 'Los pedidos de esta publicación irán directo al WhatsApp del vendedor elegido (si queda vacío, van al administrador).';
   }
 
   renderSellerShareBanner();
@@ -505,10 +505,18 @@ async function handleSellerApproval(sellerId, approvalStatus, active) {
   }
 }
 
-/* ---------- Productos, buscador y orden ---------- */
+/* ---------- Publicaciones, filtro por tipo, buscador y orden ---------- */
 let adminProducts = [];
 let adminTerm = '';
+let adminTypeFilter = 'all';
 let adminSort = { key: null, asc: true };
+
+function getNormalizedItemType(p) {
+  const raw = String(p?.attributes?.item_type || 'product').toLowerCase().trim();
+  if (raw === 'service') return 'service';
+  if (raw === 'food') return 'food';
+  return 'product';
+}
 
 function visibleProducts() {
   let list = [...adminProducts];
@@ -519,7 +527,12 @@ function visibleProducts() {
       return pSeller === myId;
     });
   }
-  if (adminTerm) list = list.filter((p) => String(p.name || '').toLowerCase().includes(adminTerm));
+  if (adminTypeFilter !== 'all') {
+    list = list.filter((p) => getNormalizedItemType(p) === adminTypeFilter);
+  }
+  if (adminTerm) {
+    list = list.filter((p) => String(p.name || '').toLowerCase().includes(adminTerm));
+  }
   if (adminSort.key === 'name') {
     list.sort((a, b) => (adminSort.asc ? 1 : -1) * String(a.name).localeCompare(String(b.name), 'es'));
   } else if (adminSort.key === 'price') {
@@ -531,18 +544,24 @@ function visibleProducts() {
 function renderProducts(products = []) {
   const list = $('#productsList');
   if (!products.length) {
-    if (!adminTerm) {
+    if (!adminTerm && adminTypeFilter === 'all') {
       list.innerHTML = `
         <div class="empty-onboarding">
-          <div class="empty-onboarding-icon">🎁</div>
-          <h3>¡Subí tu primer producto en segundos!</h3>
-          <p>Subí una o varias fotos, elegí la categoría, público y precio. Tus clientes te van a escribir directo a tu WhatsApp.</p>
-          <button type="button" id="emptyAddProductBtn" class="btn btn-primary" style="margin-top:4px;">📸 Subir mi primer producto</button>
+          <div class="empty-onboarding-icon">🚀</div>
+          <h3>¡Publicá tu primer producto, servicio o comida en segundos!</h3>
+          <p>Elegí qué querés cargar hoy y tus clientes te van a escribir directo a tu WhatsApp.</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:6px;">
+            <button type="button" id="emptyAddProductBtn" class="btn btn-primary btn-sm">🎁 + Producto</button>
+            <button type="button" id="emptyAddServiceBtn" class="btn btn-service btn-sm">🔧 + Servicio</button>
+            <button type="button" id="emptyAddFoodBtn" class="btn btn-food btn-sm">🍔 + Gastronomía</button>
+          </div>
         </div>
       `;
-      $('#emptyAddProductBtn')?.addEventListener('click', () => openProductModal(null));
+      $('#emptyAddProductBtn')?.addEventListener('click', () => openProductModal(null, 'product'));
+      $('#emptyAddServiceBtn')?.addEventListener('click', () => openProductModal(null, 'service'));
+      $('#emptyAddFoodBtn')?.addEventListener('click', () => openProductModal(null, 'food'));
     } else {
-      list.innerHTML = '<p class="muted">No se encontraron productos con esa búsqueda.</p>';
+      list.innerHTML = '<p class="muted">No se encontraron publicaciones con ese filtro.</p>';
     }
     return;
   }
@@ -557,10 +576,12 @@ function renderProducts(products = []) {
     const cityLabel = p.attributes?.city ? String(p.attributes.city).trim() : '';
     const neighborhoodLabel = p.attributes?.neighborhood ? String(p.attributes.neighborhood).trim() : '';
     const hoursLabel = p.attributes?.service_hours ? String(p.attributes.service_hours).trim() : '';
-    const itemType = String(p.attributes?.item_type || '').toLowerCase();
+    const itemType = getNormalizedItemType(p);
     const typePill = itemType === 'service'
-      ? '<span class="pill">🔧 Servicio</span>'
-      : (itemType === 'food' ? '<span class="pill">🍔 Gastronomía</span>' : '');
+      ? '<span class="pill" style="background:#e0f2fe;color:#0369a1;">🔧 Servicio</span>'
+      : (itemType === 'food'
+          ? '<span class="pill" style="background:#fef3c7;color:#b45309;">🍔 Gastronomía</span>'
+          : '<span class="pill" style="background:#ffe4e6;color:#be123c;">🎁 Producto</span>');
     const shortDetail = p.attributes?.short_detail ? String(p.attributes.short_detail).trim() : '';
     const sellerId = p.seller_id || p.attributes?.seller_id ? Number(p.seller_id || p.attributes.seller_id) : null;
     const sellerObj = sellerId ? sellers.find((s) => Number(s.id) === sellerId) : null;
@@ -582,7 +603,7 @@ function renderProducts(products = []) {
             ${active
               ? `<span class="price-offer">${fmtGs(p.offer_price_gs)}</span>
                  <span class="price-strike">${fmtGs(p.price_gs)}</span>`
-              : `<span class="price-main">${fmtGs(p.price_gs)}</span>`}
+              : `<span class="price-main">${Number(p.price_gs) > 0 ? fmtGs(p.price_gs) : 'A consultar'}</span>`}
           </div>
           ${hoursLabel ? `<p class="muted" style="margin:2px 0 0;font-weight:600;">⏰ ${escapeHtml(hoursLabel)}</p>` : ''}
           ${shortDetail ? `<p class="muted" style="margin:2px 0 0;font-weight:600;">✦ ${escapeHtml(shortDetail)}</p>` : ''}
@@ -610,6 +631,20 @@ function setupAdminSearchAndSort(products) {
   const searchInput = $('#searchInput');
   const sortByNameBtn = $('#sortByName');
   const sortByPriceBtn = $('#sortByPrice');
+  const typeFilterBar = $('#adminTypeFilter');
+
+  if (typeFilterBar && !typeFilterBar.dataset.initialized) {
+    typeFilterBar.dataset.initialized = 'true';
+    typeFilterBar.querySelectorAll('[data-type-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        adminTypeFilter = btn.dataset.typeFilter || 'all';
+        typeFilterBar.querySelectorAll('[data-type-filter]').forEach((b) => {
+          b.classList.toggle('active', b === btn);
+        });
+        renderProducts(visibleProducts());
+      });
+    });
+  }
 
   if (searchInput && !searchInput.dataset.initialized) {
     searchInput.dataset.initialized = 'true';
@@ -651,12 +686,74 @@ function setupPriceFormatter() {
   });
 }
 
-/* ---------- Tipo de publicación (Producto / Servicio / Gastronomía) ---------- */
+/* ---------- Tipo de publicación dinámico (Producto / Servicio / Gastronomía) ---------- */
 function syncItemTypeFields() {
   const typeSel = $('#prodItemType');
   const serviceBox = $('#serviceFieldsBox');
-  if (!typeSel || !serviceBox) return;
-  serviceBox.hidden = typeSel.value !== 'service';
+  const variantsBox = $('#variantsContainerSection');
+  const giftTagsWrap = $('#giftTagsFieldWrap');
+  const titleEl = $('#productModalTitle');
+  const step1Title = $('#step1Title');
+  const step2Title = $('#step2Title');
+  const step3Title = $('#step3Title');
+  const nameLabel = $('#prodNameLabel');
+  const nameInput = $('#prodName');
+  const priceLabel = $('#prodPriceLabel');
+  const priceInput = $('#prodPrice');
+  const descLabel = $('#prodDescLabel');
+  const descInput = $('#prodDesc');
+
+  if (!typeSel) return;
+  const val = typeSel.value || 'product';
+  const isEditing = Boolean(state.editingProduct);
+
+  if (serviceBox) serviceBox.hidden = val !== 'service';
+  if (variantsBox) variantsBox.hidden = val !== 'product';
+  if (giftTagsWrap) giftTagsWrap.hidden = val !== 'product';
+
+  if (val === 'service') {
+    if (titleEl) titleEl.textContent = isEditing ? 'Editar servicio' : '🔧 Nuevo servicio';
+    if (step1Title) step1Title.textContent = '📸 Paso 1 · Fotos de tu trabajo o local';
+    if (step2Title) step2Title.textContent = '🔧 Paso 2 · ¿Qué servicio ofrecés y en qué horario?';
+    if (step3Title) step3Title.textContent = '📝 Paso 3 · Detalles del servicio';
+    if (nameLabel) nameLabel.textContent = 'Nombre del servicio *';
+    if (nameInput) nameInput.placeholder = 'Ej: Técnico de Aire Acondicionado / Plomería / Peluquería...';
+    if (priceLabel) priceLabel.textContent = 'Precio de referencia (Gs. · opcional)';
+    if (priceInput) {
+      priceInput.required = false;
+      priceInput.placeholder = 'Ej: 120.000 (o dejá vacío)';
+    }
+    if (descLabel) descLabel.textContent = '¿Qué incluye tu servicio?';
+    if (descInput) descInput.placeholder = 'Ej: Instalación, mantenimiento, visita a domicilio, garantía...';
+  } else if (val === 'food') {
+    if (titleEl) titleEl.textContent = isEditing ? 'Editar plato / combo' : '🍔 Nuevo plato / combo';
+    if (step1Title) step1Title.textContent = '📸 Paso 1 · Fotos del plato o combo';
+    if (step2Title) step2Title.textContent = '🍔 Paso 2 · ¿Qué comida vendés y cuánto cuesta?';
+    if (step3Title) step3Title.textContent = '📝 Paso 3 · Ingredientes o detalle corto';
+    if (nameLabel) nameLabel.textContent = 'Nombre del plato o combo *';
+    if (nameInput) nameInput.placeholder = 'Ej: Pizza Muzzarella Familiar / Hamburguesa Doble...';
+    if (priceLabel) priceLabel.textContent = 'Precio (Gs.) *';
+    if (priceInput) {
+      priceInput.required = true;
+      priceInput.placeholder = 'Ej: 45.000';
+    }
+    if (descLabel) descLabel.textContent = 'Descripción breve';
+    if (descInput) descInput.placeholder = 'Ej: Masa casera, doble queso, incluye papas fritas...';
+  } else {
+    if (titleEl) titleEl.textContent = isEditing ? 'Editar producto' : '🎁 Nuevo producto';
+    if (step1Title) step1Title.textContent = '📸 Paso 1 · Fotos y variantes de color';
+    if (step2Title) step2Title.textContent = '🏷️ Paso 2 · ¿Qué vendés y cuánto cuesta?';
+    if (step3Title) step3Title.textContent = '🎯 Paso 3 · Público, edades y descripción';
+    if (nameLabel) nameLabel.textContent = 'Nombre del producto *';
+    if (nameInput) nameInput.placeholder = 'Ej: Termo Stanley 1L / Juego de Herramientas / Perfume...';
+    if (priceLabel) priceLabel.textContent = 'Precio normal (Gs.) *';
+    if (priceInput) {
+      priceInput.required = true;
+      priceInput.placeholder = '150.000';
+    }
+    if (descLabel) descLabel.textContent = 'Descripción comercial';
+    if (descInput) descInput.placeholder = 'Contá qué incluye, medidas, marca o por qué es una excelente opción...';
+  }
 }
 
 $('#prodItemType')?.addEventListener('change', syncItemTypeFields);
@@ -1147,10 +1244,11 @@ function setupAiAssistantControls() {
           ? Number(state.data?.session?.sellerId)
           : ($('#prodSeller')?.value ? Number($('#prodSeller').value) : null);
         const fallbackCity = String($('#prodCity')?.value || getMySellerRecord()?.city || '').trim();
+        const itemTypeVal = $('#prodItemType')?.value || 'product';
         let createdCount = 0;
 
         createAllBtn.disabled = true;
-        $('#aiHelperMsg').textContent = `Creando ${items.length} productos...`;
+        $('#aiHelperMsg').textContent = `Creando ${items.length} publicaciones...`;
 
         for (const item of items) {
           const name = String(item?.nombre || '').trim().slice(0, 120);
@@ -1173,6 +1271,7 @@ function setupAiAssistantControls() {
           }
 
           const attrs = {
+            item_type: itemTypeVal,
             colors: [],
             ...(cityVal ? { city: cityVal } : {}),
             ...(shortDetailVal ? { short_detail: shortDetailVal } : {}),
@@ -1202,7 +1301,7 @@ function setupAiAssistantControls() {
 
         await refreshBootstrap();
         $('#productModal').close();
-        alert(`Listo: se crearon ${createdCount} productos. Ahora entrá a Editar en cada uno para subir su foto.`);
+        alert(`Listo: se crearon ${createdCount} publicaciones. Ahora entrá a Editar en cada una para subir su foto.`);
       } catch (err) {
         $('#aiHelperMsg').textContent = `❌ ${err.message}`;
       } finally {
@@ -1437,7 +1536,7 @@ async function removeMainPhoto() {
   }
 
   if (!mainPhotoId) return;
-  if (!confirm('¿Eliminar la foto principal del producto?')) return;
+  if (!confirm('¿Eliminar la foto principal?')) return;
 
   try {
     await api(`/api/admin/image?id=${mainPhotoId}`, { method: 'DELETE' });
@@ -1636,7 +1735,7 @@ if (addVariantBtn && !addVariantBtn.dataset.listener) {
   });
 }
 
-function openProductModal(prod = null) {
+function openProductModal(prod = null, defaultType = 'product') {
   state.editingProduct = prod;
   state.selectedFile = null;
   clearPendingGalleryUrls();
@@ -1667,11 +1766,10 @@ function openProductModal(prod = null) {
   renderImagesSection();
 
   if (prod) {
-    $('#productModalTitle').textContent = 'Editar producto';
     $('#prodId').value = prod.id;
-    if ($('#prodItemType')) $('#prodItemType').value = prod.attributes?.item_type || 'product';
+    if ($('#prodItemType')) $('#prodItemType').value = getNormalizedItemType(prod);
     $('#prodName').value = prod.name || '';
-    $('#prodPrice').value = dots(prod.price_gs);
+    $('#prodPrice').value = Number(prod.price_gs) > 0 ? dots(prod.price_gs) : '';
     const hasOffer = offerActive(prod);
     $('#prodOfferPrice').value = hasOffer ? prod.offer_price_gs : '';
     $('#prodOfferEnds').value = hasOffer ? toLocalInput(prod.offer_ends_at) : '';
@@ -1699,10 +1797,9 @@ function openProductModal(prod = null) {
 
     if ($('#accOffer')) $('#accOffer').open = hasOffer;
   } else {
-    $('#productModalTitle').textContent = 'Nuevo producto';
     $('#productForm').reset();
     $('#prodId').value = '';
-    if ($('#prodItemType')) $('#prodItemType').value = 'product';
+    if ($('#prodItemType')) $('#prodItemType').value = defaultType || 'product';
     $('#prodStatus').value = 'active';
     const sellerSelect = $('#prodSeller');
     if (sellerSelect) {
@@ -1836,7 +1933,9 @@ $('#logoutBtn').addEventListener('click', async () => {
   showLogin();
 });
 
-$('#newProductBtn').addEventListener('click', () => openProductModal(null));
+$('#newProductBtn')?.addEventListener('click', () => openProductModal(null, 'product'));
+$('#newServiceBtn')?.addEventListener('click', () => openProductModal(null, 'service'));
+$('#newFoodBtn')?.addEventListener('click', () => openProductModal(null, 'food'));
 $('#closeModalBtn').addEventListener('click', () => $('#productModal').close());
 
 $('#prodImageFile').addEventListener('change', async (e) => {
@@ -1868,8 +1967,8 @@ $('#productForm').addEventListener('submit', async (e) => {
     const itemTypeVal = $('#prodItemType')?.value || 'product';
 
     const price = digitsToInt($('#prodPrice').value);
-    if (itemTypeVal === 'product' && !(price > 0)) {
-      throw new Error('Ingresá el precio del producto.');
+    if (itemTypeVal !== 'service' && !(price > 0)) {
+      throw new Error('Ingresá el precio.');
     }
 
     const offerPrice = digitsToInt($('#prodOfferPrice').value);
@@ -1883,20 +1982,27 @@ $('#productForm').addEventListener('submit', async (e) => {
       if (!(offerEnds > nowSec())) throw new Error('La fecha de fin de la oferta debe ser futura.');
     }
 
-    const tagIds = Array.from($('#prodTags').querySelectorAll('input[type="checkbox"]:checked'))
-      .map((cb) => Number(cb.value));
+    const tagIds = itemTypeVal === 'product'
+      ? Array.from($('#prodTags').querySelectorAll('input[type="checkbox"]:checked')).map((cb) => Number(cb.value))
+      : [];
 
-    const colors = productVariants
-      .map((v) => ({
-        name: String(v.name || '').trim(),
-        image_id: v.image_id ? Number(v.image_id) : null,
-        image_url: v.image_id ? `/api/image/${v.image_id}` : null
-      }))
-      .filter((v) => v.name);
+    const colors = itemTypeVal === 'product'
+      ? productVariants
+          .map((v) => ({
+            name: String(v.name || '').trim(),
+            image_id: v.image_id ? Number(v.image_id) : null,
+            image_url: v.image_id ? `/api/image/${v.image_id}` : null
+          }))
+          .filter((v) => v.name)
+      : [];
 
     const cityVal = String($('#prodCity')?.value || '').trim().slice(0, 80);
-    const neighborhoodVal = String($('#prodNeighborhood')?.value || '').trim().slice(0, 80);
-    const serviceHoursVal = String($('#prodServiceHours')?.value || '').trim().slice(0, 100);
+    const neighborhoodVal = itemTypeVal === 'service'
+      ? String($('#prodNeighborhood')?.value || '').trim().slice(0, 80)
+      : '';
+    const serviceHoursVal = itemTypeVal === 'service'
+      ? String($('#prodServiceHours')?.value || '').trim().slice(0, 100)
+      : '';
     const shortDetailVal = String($('#prodShortDetail')?.value || '').trim().slice(0, 90);
     const sellerIdVal = isSellerSession()
       ? Number(state.data?.session?.sellerId)
@@ -1955,7 +2061,7 @@ $('#productForm').addEventListener('submit', async (e) => {
         }
       } catch (imgErr) {
         await refreshBootstrap();
-        throw new Error(`El producto se guardó, pero la foto principal no se pudo subir: ${imgErr.message}.`);
+        throw new Error(`La publicación se guardó, pero la foto principal no se pudo subir: ${imgErr.message}.`);
       }
     }
 
@@ -2019,7 +2125,7 @@ $('#productForm').addEventListener('submit', async (e) => {
 $('#deleteProductBtn').addEventListener('click', async () => {
   const idVal = Number($('#prodId').value);
   if (!idVal) return;
-  if (!confirm('¿Eliminar este producto del catálogo?')) return;
+  if (!confirm('¿Eliminar esta publicación del catálogo?')) return;
 
   try {
     await api(`/api/admin/products?id=${idVal}`, { method: 'DELETE' });

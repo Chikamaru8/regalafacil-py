@@ -9,6 +9,17 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/admin.css" />
   <style>
+    /* Botones rápidos por rubro y filtro de publicaciones */
+    .head-actions-row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+    .btn-service{background:#0284c7;color:#fff;border:none}
+    .btn-service:hover{background:#0369a1}
+    .btn-food{background:#d97706;color:#fff;border:none}
+    .btn-food:hover{background:#b45309}
+    .type-filter-bar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+    .type-filter-btn{border:1px solid #cbd5e1;background:#fff;color:#475569;padding:6px 12px;border-radius:999px;font-size:12.5px;font-weight:700;cursor:pointer;transition:all .15s}
+    .type-filter-btn:hover{border-color:#94a3b8;color:#0f172a}
+    .type-filter-btn.active{background:#0f172a;color:#fff;border-color:#0f172a}
+
     /* Modal de producto completo, ordenado y sin cajas aplastadas */
     #productModal.sheet{width:100vw;max-width:740px;height:auto;max-height:92vh;margin:auto;padding:0;border-radius:22px;overflow:hidden;border:1px solid #e2e8f0;box-shadow:0 24px 48px rgba(15,23,42,.18)}
     #productModal .modal-shell{display:flex;flex-direction:column;max-height:92vh;background:#f8fafc}
@@ -335,13 +346,24 @@
 
     <main class="container">
       <section id="tab-products" class="tab-panel active">
-        <div class="panel-head">
-          <h2>Productos</h2>
-          <button type="button" id="newProductBtn" class="btn btn-primary btn-sm">+ Nuevo producto</button>
+        <div class="panel-head" style="gap:10px;flex-wrap:wrap;">
+          <h2>Mis publicaciones</h2>
+          <div class="head-actions-row">
+            <button type="button" id="newProductBtn" class="btn btn-primary btn-sm">🎁 + Producto</button>
+            <button type="button" id="newServiceBtn" class="btn btn-service btn-sm">🔧 + Servicio</button>
+            <button type="button" id="newFoodBtn" class="btn btn-food btn-sm">🍔 + Gastronomía</button>
+          </div>
+        </div>
+
+        <div id="adminTypeFilter" class="type-filter-bar" role="tablist" aria-label="Filtrar por tipo">
+          <button type="button" class="type-filter-btn active" data-type-filter="all">Todos</button>
+          <button type="button" class="type-filter-btn" data-type-filter="product">🎁 Productos</button>
+          <button type="button" class="type-filter-btn" data-type-filter="service">🔧 Servicios</button>
+          <button type="button" class="type-filter-btn" data-type-filter="food">🍔 Gastronomía</button>
         </div>
 
         <div class="admin-controls" style="margin-bottom: 16px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-          <input type="text" id="searchInput" placeholder="🔍 Buscar producto por nombre..." style="flex: 1; min-width: 220px; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px; background: #fff;" />
+          <input type="text" id="searchInput" placeholder="🔍 Buscar publicación por nombre..." style="flex: 1; min-width: 220px; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px; background: #fff;" />
           <div style="display: flex; gap: 6px;">
             <button type="button" id="sortByName" class="btn btn-ghost btn-sm" style="cursor: pointer; background: #f8fafc; border: 1px solid #cbd5e1;">🔤 Nombre</button>
             <button type="button" id="sortByPrice" class="btn btn-ghost btn-sm" style="cursor: pointer; background: #f8fafc; border: 1px solid #cbd5e1;">💲 Precio</button>
@@ -428,7 +450,7 @@
 
     <nav class="bottom-nav" aria-label="Secciones del panel">
       <button type="button" class="nav-item active" data-tab="products">
-        <span>Productos</span>
+        <span>Publicaciones</span>
       </button>
       <button type="button" class="nav-item" data-tab="leads">
         <span>Pedidos</span>
@@ -439,7 +461,7 @@
     </nav>
   </div>
 
-  <!-- Modal completo y ordenado por pasos para crear o editar producto -->
+  <!-- Modal completo y ordenado por pasos para crear o editar producto / servicio / gastronomía -->
   <dialog id="productModal" class="sheet">
     <form id="productForm" method="dialog" class="modal-shell">
       <div class="sheet-head">
@@ -499,7 +521,7 @@
 
         <!-- PASO 1: FOTOS (Portada + Galería ordenable + Colores) -->
         <div class="form-block">
-          <p class="step-badge">📸 Paso 1 · Fotos y variantes de color</p>
+          <p class="step-badge" id="step1Title">📸 Paso 1 · Fotos y variantes de color</p>
 
           <label class="photo-drop" id="photoDropLabel" for="prodImageFile">
             <span class="photo-drop-icon">📸</span>
@@ -524,7 +546,7 @@
             <div id="productImagesGallery"></div>
           </div>
 
-          <!-- Variantes de color -->
+          <!-- Variantes de color (solo visible en Productos) -->
           <div class="field" id="variantsContainerSection" style="background:#f8fafc; padding:12px; border-radius:12px; border:1px solid #e2e8f0;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
               <div>
@@ -537,9 +559,9 @@
           </div>
         </div>
 
-        <!-- PASO 2: DATOS DEL PRODUCTO Y PRECIO -->
+        <!-- PASO 2: DATOS DEL PRODUCTO / SERVICIO / GASTRONOMÍA -->
         <div class="form-block">
-          <p class="step-badge">🏷️ Paso 2 · ¿Qué ofrecés y cuánto cuesta?</p>
+          <p class="step-badge" id="step2Title">🏷️ Paso 2 · ¿Qué ofrecés y cuánto cuesta?</p>
 
           <div class="grid-2">
             <label class="field">
@@ -551,14 +573,14 @@
               </select>
             </label>
             <label class="field">
-              <span>Nombre del producto o servicio *</span>
+              <span id="prodNameLabel">Nombre del producto *</span>
               <input type="text" id="prodName" required placeholder="Ej: Termo Stanley / Plomería / Pizza..." />
             </label>
           </div>
 
           <div class="grid-2">
             <label class="field">
-              <span>Precio normal o referencia (Gs.) *</span>
+              <span id="prodPriceLabel">Precio normal (Gs.) *</span>
               <input type="number" id="prodPrice" min="0" step="1" required placeholder="150.000" />
             </label>
             <label class="field">
@@ -591,7 +613,7 @@
               <span>Disponibilidad</span>
               <select id="prodStatus">
                 <option value="active">✅ Disponible</option>
-                <option value="paused">⏸️ Agotado</option>
+                <option value="paused">⏸️ Agotado / Pausado</option>
               </select>
             </label>
             <label class="field">
@@ -610,18 +632,18 @@
           </div>
         </div>
 
-        <!-- PASO 3: PÚBLICO (HOMBRE/MUJER/EDADES/OCASIÓN) + DESCRIPCIÓN -->
+        <!-- PASO 3: PÚBLICO (SOLO PRODUCTOS) + DESCRIPCIÓN -->
         <div class="form-block">
-          <p class="step-badge">🎯 Paso 3 · Público, edades y descripción</p>
+          <p class="step-badge" id="step3Title">🎯 Paso 3 · Público, edades y descripción</p>
 
-          <div class="field">
+          <div class="field" id="giftTagsFieldWrap">
             <span>Marcá para quién es ideal (Hombre, Mujer, Edades, Ocasión)</span>
             <small class="muted" style="margin-top:-2px;margin-bottom:4px;display:block;">Esto hace que tu producto aparezca cuando un cliente filtra regalos en el catálogo.</small>
             <div id="prodTags" class="stack" style="gap:8px;"></div>
           </div>
 
           <label class="field">
-            <span>Descripción comercial</span>
+            <span id="prodDescLabel">Descripción comercial</span>
             <textarea id="prodDesc" rows="3" placeholder="Contá qué incluye, medidas, marca o por qué es una excelente opción..."></textarea>
           </label>
         </div>
@@ -778,7 +800,7 @@
     </form>
   </dialog>
 
-  <script type="module" src="/admin.js?v=2"></script>
+  <script type="module" src="/admin.js?v=3"></script>
   <script type="module" src="/admin-sellers.js?v=2"></script>
 </body>
 </html>
