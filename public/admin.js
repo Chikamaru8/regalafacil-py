@@ -2158,10 +2158,15 @@ async function compressImageFile(file) {
 }
 
 /* ---------- Eventos de Login, Registro y Recuperación ---------- */
+/* ---------- Eventos de Login, Registro y Recuperación ---------- */
 $('#loginForm').addEventListener('submit', async (e) => {
   e.preventDefault();
+  const btn = $('#loginBtn');
   $('#loginError').hidden = true;
-  $('#loginBtn').disabled = true;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '⏳ Ingresando...';
+  }
   try {
     await api('/api/admin/login', {
       method: 'POST',
@@ -2170,21 +2175,29 @@ $('#loginForm').addEventListener('submit', async (e) => {
         password: $('#loginPassword').value
       })
     });
+    if (btn) btn.textContent = '✅ Abriendo tu panel...';
     $('#loginPassword').value = '';
     await showApp();
   } catch (err) {
     $('#loginError').textContent = err.message;
     $('#loginError').hidden = false;
   } finally {
-    $('#loginBtn').disabled = false;
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Entrar a mi panel';
+    }
   }
 });
 
 $('#registerForm').addEventListener('submit', async (e) => {
   e.preventDefault();
+  const btn = $('#registerBtn');
   $('#registerError').hidden = true;
   $('#registerMsg').hidden = true;
-  $('#registerBtn').disabled = true;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '⏳ Creando tu tienda...';
+  }
   try {
     const res = await api('/api/seller/register', {
       method: 'POST',
@@ -2198,6 +2211,7 @@ $('#registerForm').addEventListener('submit', async (e) => {
     });
     $('#registerForm').reset();
     if (res.autoLoggedIn) {
+      if (btn) btn.textContent = '✅ Entrando a tu panel...';
       await showApp();
       return;
     }
@@ -2207,15 +2221,22 @@ $('#registerForm').addEventListener('submit', async (e) => {
     $('#registerError').textContent = err.message;
     $('#registerError').hidden = false;
   } finally {
-    $('#registerBtn').disabled = false;
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Crear cuenta y entrar';
+    }
   }
 });
 
 $('#forgotForm').addEventListener('submit', async (e) => {
   e.preventDefault();
+  const btn = $('#forgotBtn');
   $('#forgotError').hidden = true;
   $('#forgotMsg').hidden = true;
-  $('#forgotBtn').disabled = true;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '⏳ Actualizando clave...';
+  }
   try {
     const res = await api('/api/seller/recover', {
       method: 'POST',
@@ -2235,7 +2256,10 @@ $('#forgotForm').addEventListener('submit', async (e) => {
     $('#forgotError').textContent = err.message;
     $('#forgotError').hidden = false;
   } finally {
-    $('#forgotBtn').disabled = false;
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Cambiar contraseña ahora';
+    }
   }
 });
 

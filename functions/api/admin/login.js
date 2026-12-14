@@ -8,7 +8,7 @@ import {
 const MAX_FAILS = 8;
 const WINDOW_SECONDS = 2 * 60; // 2 minutos
 
-export async function onRequestPost({ request, env }) {
+export async function onRequestPost({ request, env, waitUntil }) {
   if (!env.ADMIN_PASSWORD) {
     return Response.json({ error: 'Falta configurar ADMIN_PASSWORD en Cloudflare Pages' }, { status: 500 });
   }
@@ -23,10 +23,16 @@ export async function onRequestPost({ request, env }) {
   const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
   const now = Math.floor(Date.now() / 1000);
 
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS login_fail (ip TEXT NOT NULL, ts INTEGER NOT NULL)').run();
-  const row = await env.DB.prepare('SELECT COUNT(*) AS n FROM login_fail WHERE ip = ? AND ts > ?')
-    .bind(ip, now - WINDOW_SECONDS).first();
-  if ((row?.n || 0) >= MAX_FAILS) {
+  let failCount = 0;
+  try {
+    const row = await env.DB.prepare('SELECT COUNT(*) AS n FROM login_fail WHERE ip = ? AND ts > ?')
+      .bind(ip, now - WINDOW_SECONDS).first();
+    failCount = row?.n || 0;
+  } catch {
+    await env.DB.prepare('CREATE TABLE IF NOT EXISTS login_fail (ip TEXT NOT NULL, ts INTEGER NOT NULL)').run();
+  }
+
+  if (failCount >= MAX_FAILS) {
     return Response.json(
       { error: 'Demasiados intentos. Esperá 2 minutos o tocá "Olvidé mi contraseña" para ingresar al instante.' },
       { status: 429, headers: { 'Retry-After': String(WINDOW_SECONDS) } }
@@ -41,10 +47,18 @@ export async function onRequestPost({ request, env }) {
   }
 
   async function recordFail() {
-    await env.DB.batch([
-      env.DB.prepare('DELETE FROM login_fail WHERE ts < ?').bind(now - WINDOW_SECONDS),
-      env.DB.prepare('INSERT INTO login_fail (ip, ts) VALUES (?, ?)').bind(ip, now)
-    ]);
+    const ops = [env.DB.prepare('INSERT INTO login_fail (ip, ts) VALUES (?, ?)').bind(ip, now)];
+    if (Math.random() < 0.25) {
+      ops.push(env.DB.prepare('DELETE FROM login_fail WHERE ts < ?').bind(now - WINDOW_SECONDS));
+    }
+    await env.DB.batch(ops);
+  }
+
+  function clearFailsAsync() {
+    if (failCount > 0) {
+      const p = env.DB.prepare('DELETE FROM login_fail WHERE ip = ?').bind(ip).run().catch(() => {});
+      if (typeof waitUntil === 'function') waitUntil(p);
+    }
   }
 
   // 1) Intento como Administrador General
@@ -63,7 +77,7 @@ export async function onRequestPost({ request, env }) {
       return Response.json({ error: err.message }, { status: 500 });
     }
 
-    await env.DB.prepare('DELETE FROM login_fail WHERE ip = ?').bind(ip).run();
+    clearFailsAsync();
     return new Response(
       JSON.stringify({ ok: true, role: 'admin', name: 'Administrador' }),
       {
@@ -116,7 +130,7 @@ export async function onRequestPost({ request, env }) {
       return Response.json({ error: err.message }, { status: 500 });
     }
 
-    await env.DB.prepare('DELETE FROM login_fail WHERE ip = ?').bind(ip).run();
+    clearFailsAsync();
     return new Response(
       JSON.stringify({
         ok: true,
