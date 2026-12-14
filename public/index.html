@@ -68,7 +68,6 @@
     .glass { background: rgba(255, 255, 255, 0.92); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
     .dark .glass { background: rgba(15, 23, 42, 0.88); }
 
-    /* Animación viva pero suave para el único Regalito Bot flotante */
     @keyframes botAlive {
       0%, 100% { transform: translateY(0px) rotate(0deg) scale(1); }
       18% { transform: translateY(-6px) rotate(-5deg) scale(1.04); }
@@ -179,33 +178,29 @@
   <!-- CONTENIDO PRINCIPAL -->
   <div class="max-w-6xl mx-auto w-full px-4 sm:px-6 pt-3.5 flex-1 flex flex-col gap-4">
 
-    <!-- BARRA COMPACTA DE FILTROS (DESPLEGABLE PARA MANTENER LA PANTALLA LIMPIA) -->
+    <!-- BARRA COMPACTA DE FILTROS (6 BOTONES MUTUAMENTE EXCLUYENTES + DESPLEGABLE) -->
     <section class="bg-white dark:bg-slate-900 rounded-3xl border border-[#EFE8E3] dark:border-slate-800 shadow-xs p-3 sm:p-3.5 transition-colors">
       <div class="flex items-center gap-2">
-        <!-- Chips rápidos en una sola fila deslizable -->
-        <div class="flex gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar flex-1 py-0.5" id="kindFilters">
-          <button type="button" onclick="setKindFilter('all', this)" data-kind="all" class="kind-chip active shrink-0 px-3 py-1.5 rounded-2xl text-xs font-bold bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-sm flex items-center gap-1.5 transition cursor-pointer">
+        <div class="flex gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar flex-1 py-0.5" id="viewFilters">
+          <button type="button" onclick="setCatalogView('all')" data-view="all" class="view-chip active shrink-0 px-3 py-1.5 rounded-2xl text-xs font-bold bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-sm flex items-center gap-1.5 transition cursor-pointer">
             <span>✨</span> Todo
           </button>
-          <button type="button" onclick="setKindFilter('product', this)" data-kind="product" class="kind-chip shrink-0 px-3 py-1.5 rounded-2xl text-xs font-semibold bg-rose-50 dark:bg-rose-500/10 text-brand-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 hover:border-brand-500 flex items-center gap-1.5 transition cursor-pointer">
+          <button type="button" onclick="setCatalogView('product')" data-view="product" class="view-chip shrink-0 px-3 py-1.5 rounded-2xl text-xs font-semibold bg-rose-50 dark:bg-rose-500/10 text-brand-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 hover:border-brand-500 flex items-center gap-1.5 transition cursor-pointer">
             <span>🎁</span> Productos
           </button>
-          <button type="button" onclick="setKindFilter('service', this)" data-kind="service" class="kind-chip shrink-0 px-3 py-1.5 rounded-2xl text-xs font-semibold bg-sky-50 dark:bg-sky-500/10 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-500/30 hover:border-sky-500 flex items-center gap-1.5 transition cursor-pointer">
+          <button type="button" onclick="setCatalogView('service')" data-view="service" class="view-chip shrink-0 px-3 py-1.5 rounded-2xl text-xs font-semibold bg-sky-50 dark:bg-sky-500/10 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-500/30 hover:border-sky-500 flex items-center gap-1.5 transition cursor-pointer">
             <span>🔧</span> Servicios
           </button>
-          <button type="button" onclick="setKindFilter('food', this)" data-kind="food" class="kind-chip shrink-0 px-3 py-1.5 rounded-2xl text-xs font-semibold bg-amber-50 dark:bg-amber-500/10 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 hover:border-amber-500 flex items-center gap-1.5 transition cursor-pointer">
+          <button type="button" onclick="setCatalogView('food')" data-view="food" class="view-chip shrink-0 px-3 py-1.5 rounded-2xl text-xs font-semibold bg-amber-50 dark:bg-amber-500/10 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 hover:border-amber-500 flex items-center gap-1.5 transition cursor-pointer">
             <span>🍔</span> Gastronomía
           </button>
 
           <span class="w-px bg-[#EAE1DC] dark:bg-slate-800 my-1 shrink-0"></span>
 
-          <!-- Filtro directo de Ofertas activas -->
-          <button type="button" id="offerFilterBtn" onclick="toggleOffersFilter()" class="shrink-0 px-3 py-1.5 rounded-2xl text-xs font-semibold bg-orange-50 dark:bg-orange-500/10 text-orange-700 dark:text-orange-300 border border-orange-200 dark:border-orange-500/30 hover:border-orange-500 flex items-center gap-1.5 transition cursor-pointer">
+          <button type="button" onclick="setCatalogView('offers')" data-view="offers" class="view-chip shrink-0 px-3 py-1.5 rounded-2xl text-xs font-semibold bg-orange-50 dark:bg-orange-500/10 text-orange-700 dark:text-orange-300 border border-orange-200 dark:border-orange-500/30 hover:border-orange-500 flex items-center gap-1.5 transition cursor-pointer">
             <span>🔥</span> Ofertas
           </button>
-
-          <!-- Filtro directo de Más consultados -->
-          <button type="button" id="popularFilterBtn" onclick="togglePopularFilter()" class="shrink-0 px-3 py-1.5 rounded-2xl text-xs font-semibold bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-500/30 hover:border-violet-500 flex items-center gap-1.5 transition cursor-pointer">
+          <button type="button" onclick="setCatalogView('popular')" data-view="popular" class="view-chip shrink-0 px-3 py-1.5 rounded-2xl text-xs font-semibold bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-500/30 hover:border-violet-500 flex items-center gap-1.5 transition cursor-pointer">
             <span>⭐</span> Más consultados
           </button>
         </div>
@@ -393,7 +388,7 @@
 
   </div>
 
-  <!-- ÚNICO REGALITO BOT FLOTANTE (ANIMADO, LLAMATIVO Y SIN ESTORBAR) -->
+  <!-- ÚNICO REGALITO BOT FLOTANTE -->
   <div class="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-30 flex flex-col items-end gap-2">
     <div
       id="regalitoBubble"
@@ -405,7 +400,6 @@
     </div>
 
     <div class="relative">
-      <!-- Halo animado sutil -->
       <span class="bot-pulse-ring absolute inset-0 rounded-full bg-brand-500/40 pointer-events-none"></span>
 
       <button
@@ -428,9 +422,7 @@
     </div>
   </div>
 
-  <!-- ===================================================================== -->
   <!-- MODAL 1: FICHA DE PRODUCTO / SERVICIO / GASTRONOMÍA -->
-  <!-- ===================================================================== -->
   <div id="productModal" role="dialog" aria-modal="true" class="fixed inset-0 z-50 hidden flex items-end sm:items-center justify-center p-0 sm:p-4">
     <div onclick="closeProductModal()" class="absolute inset-0 bg-slate-950/70 backdrop-blur-xs transition-opacity"></div>
     
@@ -481,9 +473,7 @@
     </div>
   </div>
 
-  <!-- ===================================================================== -->
-  <!-- MODAL 2: ASISTENTE REGALITO (HUB + ASISTENTE DE REGALOS) -->
-  <!-- ===================================================================== -->
+  <!-- MODAL 2: ASISTENTE REGALITO -->
   <div id="giftModal" role="dialog" aria-modal="true" class="fixed inset-0 z-50 hidden flex items-end sm:items-center justify-center p-0 sm:p-4">
     <div onclick="closeGiftAssistant()" class="absolute inset-0 bg-slate-950/70 backdrop-blur-xs"></div>
 
@@ -638,10 +628,8 @@
     </div>
   </div>
 
-  <!-- ===================================================================== -->
   <!-- SCRIPT -->
-  <!-- ===================================================================== -->
-  <script src="/tienda.js?v=7"></script>
+  <script src="/tienda.js?v=8"></script>
   <script>
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
