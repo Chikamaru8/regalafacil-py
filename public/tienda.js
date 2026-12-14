@@ -1,6 +1,17 @@
 const BRAND_NAME = "Regalafacil PY";
 let appData = { settings: {}, seller: null, sellers: [], cities: [], categories: [], tags: [], products: [] };
-let state = { search: "", kind: "all", categoryId: "", maxBudget: 0, cities: [], sellers: [], sort: "featured", giftContext: null };
+let state = {
+  search: "",
+  kind: "all",
+  offersOnly: false,
+  popularOnly: false,
+  categoryId: "",
+  maxBudget: 0,
+  cities: [],
+  sellers: [],
+  sort: "featured",
+  giftContext: null
+};
 let selectedColor = "";
 let currentProduct = null;
 let pendingRef = "";
@@ -18,10 +29,6 @@ let foodOrder = {
   quantities: {},
   note: ""
 };
-
-// Estado del Modo Explorar 3D (scroll infinito)
-let explorePool = [];
-let exploreCursor = 0;
 
 const formatGs = amount => "Gs. " + Number(amount || 0).toLocaleString('es-PY');
 const IMG_VER = Date.now();
@@ -52,6 +59,26 @@ if (window.matchMedia) {
       }
     } catch {}
   });
+}
+
+// ---------- Panel desplegable de Presupuesto y Categorías ----------
+window.toggleFiltersPanel = function() {
+  const drawer = document.getElementById("filtersDrawer");
+  const btn = document.getElementById("filtersToggleBtn");
+  const chevron = document.getElementById("filtersChevron");
+  if (!drawer) return;
+
+  const isHidden = drawer.classList.toggle("hidden");
+  if (btn) btn.setAttribute("aria-expanded", String(!isHidden));
+  if (chevron) chevron.classList.toggle("rotate-180", !isHidden);
+};
+
+function updateFiltersBadge() {
+  const badge = document.getElementById("filtersBadge");
+  if (!badge) return;
+  const count = (state.maxBudget > 0 ? 1 : 0) + (state.categoryId !== "" ? 1 : 0);
+  badge.textContent = String(count);
+  badge.classList.toggle("hidden", count === 0);
 }
 
 function normalizePhone(phone) {
@@ -212,6 +239,30 @@ function generateRef() {
   return Array.from(r, x => chars[x % chars.length]).join('');
 }
 
+// ---------- Popularidad / Más consultados ----------
+function bumpLocalPopularity(productId, weight = 1) {
+  if (!productId) return;
+  const key = String(productId);
+  const map = ls.get('popularity', {});
+  map[key] = (Number(map[key]) || 0) + weight;
+  ls.set('popularity', map);
+}
+
+function getProductPopularityScore(product) {
+  const serverLeads = Number(
+    product?.leads_count ??
+    product?.consultas ??
+    product?.views ??
+    product?.attributes?.leads_count ??
+    product?.attributes?.views ??
+    0
+  );
+  const localMap = ls.get('popularity', {});
+  const localHits = Number(localMap[String(product?.id)] || 0);
+  const offerBonus = hasActiveOffer(product) ? 2 : 0;
+  return serverLeads * 5 + localHits * 2 + offerBonus;
+}
+
 // ---------- Colores ----------
 function getColorObjects(p) {
   const raw = p?.attributes?.colors;
@@ -361,6 +412,7 @@ function buildWhatsAppUrl(product, price, ref) {
 
 function registerLead(ref, product) {
   try {
+    bumpLocalPopularity(product.id, 3);
     const owner = getProductSeller(product);
     const kind = getItemKind(product);
     const items = kind === "food"
@@ -381,9 +433,15 @@ function registerLead(ref, product) {
   } catch {}
 }
 
-function getEffectivePrice(p) {
+function hasActiveOffer(p) {
   const now = Math.floor(Date.now() / 1000);
-  if (p.offer_price_gs != null && (!p.offer_ends_at || p.offer_ends_at > now)) {
+  const offer = Number(p?.offer_price_gs || 0);
+  const base = Number(p?.price_gs || 0);
+  return offer > 0 && (!p.offer_ends_at || Number(p.offer_ends_at) > now) && (base === 0 || offer < base);
+}
+
+function getEffectivePrice(p) {
+  if (hasActiveOffer(p)) {
     return Number(p.offer_price_gs);
   }
   return Number(p.price_gs || 0);
@@ -673,17 +731,17 @@ function renderCategories() {
 
 function updateKindChipStyles(activeKind) {
   const baseByKind = {
-    all: "kind-chip shrink-0 px-3.5 py-2 rounded-2xl text-xs font-semibold bg-[#F6F1EE] dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-[#E7DDD7] dark:border-slate-700 hover:border-slate-400 flex items-center gap-1.5 transition cursor-pointer",
-    product: "kind-chip shrink-0 px-3.5 py-2 rounded-2xl text-xs font-semibold bg-rose-50 dark:bg-rose-500/10 text-brand-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 hover:border-brand-500 flex items-center gap-1.5 transition cursor-pointer",
-    service: "kind-chip shrink-0 px-3.5 py-2 rounded-2xl text-xs font-semibold bg-sky-50 dark:bg-sky-500/10 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-500/30 hover:border-sky-500 flex items-center gap-1.5 transition cursor-pointer",
-    food: "kind-chip shrink-0 px-3.5 py-2 rounded-2xl text-xs font-semibold bg-amber-50 dark:bg-amber-500/10 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 hover:border-amber-500 flex items-center gap-1.5 transition cursor-pointer"
+    all: "kind-chip shrink-0 px-3 py-1.5 rounded-2xl text-xs font-semibold bg-[#F6F1EE] dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-[#E7DDD7] dark:border-slate-700 hover:border-slate-400 flex items-center gap-1.5 transition cursor-pointer",
+    product: "kind-chip shrink-0 px-3 py-1.5 rounded-2xl text-xs font-semibold bg-rose-50 dark:bg-rose-500/10 text-brand-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 hover:border-brand-500 flex items-center gap-1.5 transition cursor-pointer",
+    service: "kind-chip shrink-0 px-3 py-1.5 rounded-2xl text-xs font-semibold bg-sky-50 dark:bg-sky-500/10 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-500/30 hover:border-sky-500 flex items-center gap-1.5 transition cursor-pointer",
+    food: "kind-chip shrink-0 px-3 py-1.5 rounded-2xl text-xs font-semibold bg-amber-50 dark:bg-amber-500/10 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 hover:border-amber-500 flex items-center gap-1.5 transition cursor-pointer"
   };
 
   const activeByKind = {
-    all: "kind-chip active shrink-0 px-3.5 py-2 rounded-2xl text-xs font-bold bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-sm flex items-center gap-1.5 transition cursor-pointer",
-    product: "kind-chip active shrink-0 px-3.5 py-2 rounded-2xl text-xs font-bold bg-brand-600 text-white shadow-sm flex items-center gap-1.5 transition cursor-pointer",
-    service: "kind-chip active shrink-0 px-3.5 py-2 rounded-2xl text-xs font-bold bg-sky-600 text-white shadow-sm flex items-center gap-1.5 transition cursor-pointer",
-    food: "kind-chip active shrink-0 px-3.5 py-2 rounded-2xl text-xs font-bold bg-amber-600 text-white shadow-sm flex items-center gap-1.5 transition cursor-pointer"
+    all: "kind-chip active shrink-0 px-3 py-1.5 rounded-2xl text-xs font-bold bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-sm flex items-center gap-1.5 transition cursor-pointer",
+    product: "kind-chip active shrink-0 px-3 py-1.5 rounded-2xl text-xs font-bold bg-brand-600 text-white shadow-sm flex items-center gap-1.5 transition cursor-pointer",
+    service: "kind-chip active shrink-0 px-3 py-1.5 rounded-2xl text-xs font-bold bg-sky-600 text-white shadow-sm flex items-center gap-1.5 transition cursor-pointer",
+    food: "kind-chip active shrink-0 px-3 py-1.5 rounded-2xl text-xs font-bold bg-amber-600 text-white shadow-sm flex items-center gap-1.5 transition cursor-pointer"
   };
 
   document.querySelectorAll(".kind-chip").forEach(btn => {
@@ -692,7 +750,48 @@ function updateKindChipStyles(activeKind) {
   });
 }
 
-function setKindFilter(kind, btnEl) {
+function updateSpecialFilterButtons() {
+  const offerBtn = document.getElementById("offerFilterBtn");
+  if (offerBtn) {
+    offerBtn.className = state.offersOnly
+      ? "shrink-0 px-3 py-1.5 rounded-2xl text-xs font-bold bg-orange-600 text-white shadow-sm flex items-center gap-1.5 transition cursor-pointer"
+      : "shrink-0 px-3 py-1.5 rounded-2xl text-xs font-semibold bg-orange-50 dark:bg-orange-500/10 text-orange-700 dark:text-orange-300 border border-orange-200 dark:border-orange-500/30 hover:border-orange-500 flex items-center gap-1.5 transition cursor-pointer";
+  }
+
+  const popBtn = document.getElementById("popularFilterBtn");
+  if (popBtn) {
+    popBtn.className = state.popularOnly
+      ? "shrink-0 px-3 py-1.5 rounded-2xl text-xs font-bold bg-violet-600 text-white shadow-sm flex items-center gap-1.5 transition cursor-pointer"
+      : "shrink-0 px-3 py-1.5 rounded-2xl text-xs font-semibold bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-500/30 hover:border-violet-500 flex items-center gap-1.5 transition cursor-pointer";
+  }
+}
+
+function updateCatalogHeading() {
+  const titleEl = document.getElementById("catalogTitle");
+  if (!titleEl) return;
+
+  if (state.offersOnly) {
+    titleEl.textContent = "🔥 Ofertas con descuento";
+    return;
+  }
+  if (state.popularOnly) {
+    titleEl.textContent = "⭐ Más consultados";
+    return;
+  }
+  if (state.categoryId !== "") {
+    titleEl.textContent = "Filtrado por categoría";
+    return;
+  }
+  const titles = {
+    all: "Catálogo",
+    product: "🎁 Productos y Regalos",
+    service: "🔧 Servicios disponibles",
+    food: "🍔 Gastronomía y Comidas"
+  };
+  titleEl.textContent = titles[state.kind] || "Catálogo";
+}
+
+function setKindFilter(kind) {
   state.kind = kind || "all";
   state.categoryId = "";
   if (state.kind !== "product") {
@@ -701,19 +800,33 @@ function setKindFilter(kind, btnEl) {
   }
 
   updateKindChipStyles(state.kind);
-
-  const titles = {
-    all: "Catálogo",
-    product: "🎁 Productos y Regalos",
-    service: "🔧 Servicios disponibles",
-    food: "🍔 Gastronomía y Comidas"
-  };
-  const titleEl = document.getElementById("catalogTitle");
-  if (titleEl) titleEl.textContent = titles[state.kind] || "Catálogo";
-
+  updateFiltersBadge();
+  updateCatalogHeading();
   renderCategories();
   renderProducts();
 }
+
+window.toggleOffersFilter = function() {
+  state.offersOnly = !state.offersOnly;
+  updateSpecialFilterButtons();
+  updateCatalogHeading();
+  renderProducts();
+};
+
+window.togglePopularFilter = function() {
+  state.popularOnly = !state.popularOnly;
+  const sortSel = document.getElementById("sortSelect");
+  if (state.popularOnly) {
+    state.sort = "popular";
+    if (sortSel) sortSel.value = "popular";
+  } else if (state.sort === "popular") {
+    state.sort = "featured";
+    if (sortSel) sortSel.value = "featured";
+  }
+  updateSpecialFilterButtons();
+  updateCatalogHeading();
+  renderProducts();
+};
 
 function getGiftMatchScore(product, giftContext) {
   if (!giftContext) return 0;
@@ -771,6 +884,7 @@ function getSearchMatchScore(product, query) {
 function getFilteredProducts() {
   let list = (appData.products || []).filter(p => {
     const matchesKind = state.kind === "all" || getItemKind(p) === state.kind;
+    const matchesOffer = !state.offersOnly || hasActiveOffer(p);
     const matchesSearch = state.search === "" || getSearchMatchScore(p, state.search) >= 0;
     const matchesCat = state.categoryId === "" || String(p.category_id) === String(state.categoryId);
     const price = getEffectivePrice(p);
@@ -779,7 +893,7 @@ function getFilteredProducts() {
     const matchesCity = state.cities.length === 0 || state.cities.includes(prodCity);
     const ownerKey = getProductOwnerKey(p);
     const matchesSeller = state.sellers.length === 0 || state.sellers.includes(ownerKey);
-    return matchesKind && matchesSearch && matchesCat && matchesBudget && matchesCity && matchesSeller;
+    return matchesKind && matchesOffer && matchesSearch && matchesCat && matchesBudget && matchesCity && matchesSeller;
   });
 
   const assistantTitleEl = document.getElementById("assistantTitleMsg");
@@ -809,7 +923,9 @@ function getFilteredProducts() {
     }
   }
 
-  if (state.sort === "price_asc") {
+  if (state.sort === "popular" || state.popularOnly) {
+    list.sort((a, b) => getProductPopularityScore(b) - getProductPopularityScore(a));
+  } else if (state.sort === "price_asc") {
     list.sort((a, b) => getEffectivePrice(a) - getEffectivePrice(b));
   } else if (state.sort === "price_desc") {
     list.sort((a, b) => getEffectivePrice(b) - getEffectivePrice(a));
@@ -831,7 +947,17 @@ function renderProducts() {
 
   const list = getFilteredProducts();
 
-  const hasActiveFilter = state.kind !== "all" || state.search !== "" || state.categoryId !== "" || state.maxBudget > 0 || state.cities.length > 0 || state.sellers.length > 0 || state.giftContext !== null;
+  const hasActiveFilter =
+    state.kind !== "all" ||
+    state.offersOnly ||
+    state.popularOnly ||
+    state.search !== "" ||
+    state.categoryId !== "" ||
+    state.maxBudget > 0 ||
+    state.cities.length > 0 ||
+    state.sellers.length > 0 ||
+    state.giftContext !== null;
+
   if (resetMob) resetMob.classList.toggle("hidden", !hasActiveFilter);
   if (resetDesk) resetDesk.classList.toggle("hidden", !hasActiveFilter);
   if (countLabel) countLabel.textContent = `${list.length} ${list.length === 1 ? 'opción' : 'opciones'}`;
@@ -845,9 +971,11 @@ function renderProducts() {
   if (emptyState) emptyState.classList.add("hidden");
   if (!grid) return;
 
+  const isPopularView = state.popularOnly || state.sort === "popular";
+
   grid.innerHTML = list.map((p, index) => {
     const price = getEffectivePrice(p);
-    const hasOffer = p.offer_price_gs != null && price < Number(p.price_gs);
+    const hasOffer = hasActiveOffer(p);
     const imgUrl = p.image_ids && p.image_ids.length ? `/api/image/${p.image_ids[0]}?v=${IMG_VER}` : 'https://placehold.co/400x400/f1f5f9/64748b?text=Sin+Foto';
     const catObj = (appData.categories || []).find(c => c.id === p.category_id);
     const catStr = catObj ? catObj.name : 'General';
@@ -860,10 +988,12 @@ function renderProducts() {
     const customBadge = p.attributes?.badge ? String(p.attributes.badge).trim() : '';
 
     const badgeHtml = hasOffer
-      ? `<span class="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-brand-600 text-white shadow-sm">Oferta</span>`
-      : (customBadge
-          ? `<span class="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-white/95 dark:bg-slate-900/95 text-slate-800 dark:text-white shadow-xs">${esc(customBadge)}</span>`
-          : '');
+      ? `<span class="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-brand-600 text-white shadow-sm">🔥 Oferta</span>`
+      : (isPopularView && index < 5
+          ? `<span class="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-violet-600 text-white shadow-sm">⭐ Top #${index + 1}</span>`
+          : (customBadge
+              ? `<span class="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-white/95 dark:bg-slate-900/95 text-slate-800 dark:text-white shadow-xs">${esc(customBadge)}</span>`
+              : ''));
 
     const ctaLabel = kind === "service"
       ? "Elegir fecha y horario"
@@ -942,6 +1072,9 @@ function clearSearch() {
 
 function handleSort(val) {
   state.sort = val;
+  state.popularOnly = val === "popular";
+  updateSpecialFilterButtons();
+  updateCatalogHeading();
   renderProducts();
 }
 
@@ -954,6 +1087,7 @@ function setBudgetFilter(max, btnEl) {
     btnEl.className = "budget-chip active shrink-0 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-sm transition cursor-pointer";
   }
   document.getElementById("budgetLabel").textContent = max === 0 ? "Todos los precios" : `Hasta ${formatGs(max)}`;
+  updateFiltersBadge();
   renderProducts();
 }
 
@@ -965,13 +1099,16 @@ function setCategoryFilter(catId, btnEl) {
   if (btnEl) {
     btnEl.className = "cat-chip active shrink-0 px-3.5 py-2 rounded-2xl text-xs font-bold bg-brand-600 text-white shadow-sm shadow-brand-500/20 flex items-center gap-1.5 transition cursor-pointer";
   }
-  document.getElementById("catalogTitle").textContent = catId === "" ? "Catálogo" : "Filtrado por categoría";
+  updateFiltersBadge();
+  updateCatalogHeading();
   renderProducts();
 }
 
 function resetAllFilters() {
   state.search = "";
   state.kind = "all";
+  state.offersOnly = false;
+  state.popularOnly = false;
   state.categoryId = "";
   state.maxBudget = 0;
   state.cities = [];
@@ -981,8 +1118,11 @@ function resetAllFilters() {
 
   document.getElementById("searchInput").value = "";
   updateKindChipStyles("all");
+  updateSpecialFilterButtons();
+  updateFiltersBadge();
   renderSellers("");
   renderCities();
+
   const cityDd = document.getElementById("cityDropdown");
   if (cityDd) cityDd.classList.add("hidden");
   const sellerDd = document.getElementById("sellerDropdown");
@@ -991,181 +1131,14 @@ function resetAllFilters() {
   document.getElementById("sortSelect").value = "featured";
   document.getElementById("clearSearchBtn").classList.add("hidden");
   document.getElementById("assistantResultBanner").classList.add("hidden");
-  document.getElementById("catalogTitle").textContent = "Catálogo";
   document.getElementById("budgetLabel").textContent = "Todos los precios";
 
   const firstB = document.querySelector(".budget-chip");
   if (firstB) setBudgetFilter(0, firstB);
+  updateCatalogHeading();
   renderCategories();
   renderProducts();
 }
-
-// ---------- MODO EXPLORAR 3D (SCROLL INFINITO ESTILO TIKTOK) ----------
-function shuffleArray(arr) {
-  const copy = [...arr];
-  for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-}
-
-function buildExploreSlideHtml(p, isFirst) {
-  const price = getEffectivePrice(p);
-  const hasOffer = p.offer_price_gs != null && price < Number(p.price_gs);
-  const imgUrl = p.image_ids && p.image_ids.length ? `/api/image/${p.image_ids[0]}?v=${IMG_VER}` : 'https://placehold.co/600x600/0f172a/cbd5e1?text=Sin+Foto';
-  const kind = getItemKind(p);
-  const kindBadge = getItemKindBadge(kind);
-  const storeName = getProductStoreName(p);
-  const locStr = getLocationLabel(p);
-  const shortDesc = p.attributes?.short_detail || p.description || "";
-
-  const btnText = kind === "service"
-    ? "Ver servicio y agendar"
-    : (kind === "food" ? "Ver menú y pedir" : "Ver detalle del producto");
-
-  return `
-    <section class="explore-slide relative flex items-center justify-center p-4 sm:p-6 overflow-hidden">
-      <!-- Fondo ambiental difuminado -->
-      <div class="absolute inset-0 bg-cover bg-center scale-110 blur-3xl opacity-35" style="background-image:url('${imgUrl}');"></div>
-      <div class="absolute inset-0 bg-gradient-to-b from-slate-950/70 via-slate-950/50 to-slate-950/90"></div>
-
-      <!-- Tarjeta 3D interactiva -->
-      <div class="explore-card-3d explore-card-idle relative z-10 w-full max-w-sm bg-slate-900/90 backdrop-blur-xl border border-white/15 rounded-[2rem] overflow-hidden shadow-[0_25px_70px_rgba(0,0,0,0.65)] flex flex-col max-h-[82dvh]">
-        <div class="relative aspect-[4/4] sm:aspect-square bg-slate-950 overflow-hidden shrink-0">
-          <img src="${imgUrl}" alt="${esc(p.name)}" loading="lazy" class="w-full h-full object-cover">
-          <div class="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-slate-900 to-transparent"></div>
-          ${hasOffer ? `<span class="absolute top-3.5 left-3.5 px-3 py-1 rounded-full text-[11px] font-extrabold bg-brand-600 text-white shadow-lg">🔥 Oferta</span>` : ''}
-          <span class="absolute top-3.5 right-3.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-black/55 backdrop-blur-md text-white border border-white/15">
-            ${kindBadge.emoji} ${esc(kindBadge.label)}
-          </span>
-        </div>
-
-        <div class="p-5 flex-1 flex flex-col justify-between gap-3.5">
-          <div class="space-y-1.5">
-            <div class="flex items-center gap-2 flex-wrap">
-              <span class="inline-flex items-center gap-1 text-[11px] font-bold text-rose-200 bg-rose-500/20 border border-rose-400/30 px-2.5 py-0.5 rounded-full">
-                🏪 ${esc(storeName)}
-              </span>
-              ${locStr ? `<span class="text-[11px] font-semibold text-slate-300">📍 ${esc(locStr)}</span>` : ''}
-            </div>
-
-            <h3 class="font-display font-extrabold text-lg sm:text-xl text-white leading-snug line-clamp-2">
-              ${esc(p.name)}
-            </h3>
-
-            ${shortDesc ? `<p class="text-xs text-slate-300 line-clamp-2 leading-relaxed">${esc(shortDesc)}</p>` : ''}
-          </div>
-
-          <div class="space-y-3">
-            <div class="flex items-baseline gap-2">
-              <span class="font-display font-extrabold text-2xl text-white">${price > 0 ? formatGs(price) : 'A consultar'}</span>
-              ${hasOffer ? `<s class="text-xs text-slate-400">${formatGs(p.price_gs)}</s>` : ''}
-            </div>
-
-            <button
-              type="button"
-              onclick="openFromExplore(${p.id})"
-              class="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-brand-600 to-rose-500 hover:brightness-110 text-white font-display font-extrabold text-sm shadow-lg shadow-brand-600/35 flex items-center justify-center gap-2 transition active:scale-[0.98] cursor-pointer"
-            >
-              <span>✨ ${esc(btnText)}</span>
-              <i data-lucide="arrow-right" class="w-4 h-4"></i>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      ${isFirst ? `
-        <div class="absolute bottom-4 inset-x-0 flex justify-center pointer-events-none z-20">
-          <span class="px-3 py-1 rounded-full bg-white/10 backdrop-blur-md border border-white/15 text-[11px] font-semibold text-slate-200 animate-bounce">
-            ↑ Deslizá hacia arriba para ver más
-          </span>
-        </div>
-      ` : ''}
-    </section>
-  `;
-}
-
-function attachExplore3DTilt(container) {
-  container.querySelectorAll(".explore-card-3d:not([data-tilt-ready])").forEach(card => {
-    card.dataset.tiltReady = "true";
-    card.addEventListener("pointermove", (e) => {
-      if (e.pointerType === "touch") return;
-      const rect = card.getBoundingClientRect();
-      const x = (e.clientX - rect.left) / rect.width - 0.5;
-      const y = (e.clientY - rect.top) / rect.height - 0.5;
-      card.classList.remove("explore-card-idle");
-      card.style.transform = `rotateX(${(-y * 10).toFixed(2)}deg) rotateY(${(x * 10).toFixed(2)}deg) scale(1.015)`;
-    });
-    card.addEventListener("pointerleave", () => {
-      card.style.transform = "";
-      card.classList.add("explore-card-idle");
-    });
-  });
-}
-
-function appendExploreBatch(count = 6) {
-  const feed = document.getElementById("exploreFeed");
-  if (!feed || !explorePool.length) return;
-
-  let html = "";
-  for (let i = 0; i < count; i++) {
-    const prod = explorePool[exploreCursor % explorePool.length];
-    const isFirst = exploreCursor === 0;
-    html += buildExploreSlideHtml(prod, isFirst);
-    exploreCursor++;
-    if (exploreCursor % explorePool.length === 0 && explorePool.length > 2) {
-      explorePool = shuffleArray(explorePool);
-    }
-  }
-  feed.insertAdjacentHTML("beforeend", html);
-  attachExplore3DTilt(feed);
-  if (window.lucide && typeof lucide.createIcons === 'function') {
-    lucide.createIcons();
-  }
-}
-
-window.openExploreMode = function() {
-  const modal = document.getElementById("exploreModal");
-  const feed = document.getElementById("exploreFeed");
-  if (!modal || !feed) return;
-
-  const base = getFilteredProducts();
-  const source = base.length ? base : (appData.products || []);
-  if (!source.length) {
-    alert("Todavía no hay publicaciones cargadas para explorar.");
-    return;
-  }
-
-  explorePool = shuffleArray(source);
-  exploreCursor = 0;
-  feed.innerHTML = "";
-  appendExploreBatch(6);
-
-  if (!feed.dataset.scrollBound) {
-    feed.dataset.scrollBound = "true";
-    feed.addEventListener("scroll", () => {
-      if (feed.scrollTop + feed.clientHeight >= feed.scrollHeight - feed.clientHeight * 1.5) {
-        appendExploreBatch(4);
-      }
-    }, { passive: true });
-  }
-
-  feed.scrollTop = 0;
-  modal.classList.remove("hidden");
-  document.body.style.overflow = "hidden";
-};
-
-window.closeExploreMode = function() {
-  const modal = document.getElementById("exploreModal");
-  if (modal) modal.classList.add("hidden");
-  document.body.style.overflow = "";
-};
-
-window.openFromExplore = function(productId) {
-  closeExploreMode();
-  openProductModal(productId);
-};
 
 // ---------- Selector con calendario real y horarios para Servicios dentro del modal ----------
 function getServicePickerElement() {
@@ -1368,6 +1341,7 @@ function openProductModal(id, initialImageId = null) {
   const p = (appData.products || []).find(item => item.id === id);
   if (!p) return;
 
+  bumpLocalPopularity(p.id, 1);
   currentProduct = p;
   pendingRef = generateRef();
   const price = getEffectivePrice(p);
@@ -1663,9 +1637,16 @@ function closeGiftAssistant() {
   document.body.style.overflow = "";
 }
 
-function regalitoQuickAction(kind) {
+function regalitoQuickAction(action) {
   closeGiftAssistant();
-  setKindFilter(kind);
+  if (action === "offers") {
+    state.offersOnly = true;
+    updateSpecialFilterButtons();
+    updateCatalogHeading();
+    renderProducts();
+  } else {
+    setKindFilter(action);
+  }
   const catalogEl = document.getElementById("catalogTitle");
   if (catalogEl) {
     catalogEl.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1718,12 +1699,15 @@ function finishGiftAssistant(budget) {
   closeGiftAssistant();
 
   state.kind = "product";
+  state.offersOnly = false;
   state.search = "";
   state.categoryId = "";
   state.maxBudget = wizardData.budget;
   state.giftContext = { ...wizardData };
 
   updateKindChipStyles("product");
+  updateSpecialFilterButtons();
+  updateFiltersBadge();
   renderCategories();
 
   document.getElementById("searchInput").value = "";
@@ -1743,60 +1727,21 @@ function finishGiftAssistant(budget) {
   renderProducts();
 }
 
-// ---------- Regalito Bot (barra superior rotativa + burbuja flotante) ----------
-const REGALITO_TOP_PHRASES = [
-  "¿Buscás producto, servicio o comida hoy?",
-  "Tocame y te ayudo a elegir en 10 segundos ✨",
-  "¿Querés contratar un servicio con fecha y hora?",
-  "¿Tenés tienda o servicio? Publicalo gratis 🚀"
-];
-let topPhraseIndex = 0;
-
-function startRegalitoTopRotation() {
-  const el = document.getElementById("regalitoTopSpeech");
-  if (!el) return;
-  setInterval(() => {
-    topPhraseIndex = (topPhraseIndex + 1) % REGALITO_TOP_PHRASES.length;
-    el.textContent = REGALITO_TOP_PHRASES[topPhraseIndex];
-  }, 4500);
-}
-
+// ---------- Único Regalito Bot flotante ----------
 let bubbleTimer = null;
 let typingTimer = null;
 let greetingSwitchTimer = null;
 
-function getAllRegalitoBubbles() {
-  return [
-    document.getElementById("regalitoBubble"),
-    document.getElementById("regalitoBubbleMobile")
-  ].filter(Boolean);
-}
-
 function setRegalitoMessage(text) {
-  for (const bubble of getAllRegalitoBubbles()) {
-    const span = bubble.querySelector("span");
-    if (span) span.textContent = text;
-  }
-}
-
-function showAllRegalitoBubbles() {
-  for (const bubble of getAllRegalitoBubbles()) {
-    bubble.classList.remove("hidden");
-  }
-}
-
-function hideRegalitoBubble() {
-  for (const bubble of getAllRegalitoBubbles()) {
-    bubble.classList.add("hidden");
-  }
-  clearTimeout(bubbleTimer);
-  clearTimeout(typingTimer);
-  clearTimeout(greetingSwitchTimer);
+  const bubble = document.getElementById("regalitoBubble");
+  if (!bubble) return;
+  const span = bubble.querySelector("span");
+  if (span) span.textContent = text;
 }
 
 function showRegalitoBubble(mode = "default") {
-  const bubbles = getAllRegalitoBubbles();
-  if (!bubbles.length) return;
+  const bubble = document.getElementById("regalitoBubble");
+  if (!bubble) return;
 
   clearTimeout(bubbleTimer);
   clearTimeout(typingTimer);
@@ -1804,32 +1749,39 @@ function showRegalitoBubble(mode = "default") {
 
   if (mode === "welcome") {
     setRegalitoMessage("Regalito está escribiendo...");
-    showAllRegalitoBubbles();
+    bubble.classList.remove("hidden");
 
     typingTimer = setTimeout(() => {
       setRegalitoMessage("¡Hola! Soy Regalito 🤖✨");
-    }, 900);
+    }, 850);
 
     greetingSwitchTimer = setTimeout(() => {
-      setRegalitoMessage("¿Buscás un producto, servicio o comida hoy?");
-    }, 4000);
+      setRegalitoMessage("¿Buscás producto, servicio, comida u ofertas?");
+    }, 3800);
 
     bubbleTimer = setTimeout(hideRegalitoBubble, 12000);
     return;
   }
 
-  setRegalitoMessage("¿Buscás producto, servicio o comida? 🤖✨");
-  showAllRegalitoBubbles();
+  setRegalitoMessage("¿Te ayudo a buscar hoy? 🎁🔧🍔");
+  bubble.classList.remove("hidden");
   bubbleTimer = setTimeout(hideRegalitoBubble, 10000);
 }
 
+function hideRegalitoBubble() {
+  const bubble = document.getElementById("regalitoBubble");
+  if (bubble) bubble.classList.add("hidden");
+  clearTimeout(bubbleTimer);
+  clearTimeout(typingTimer);
+  clearTimeout(greetingSwitchTimer);
+}
+
 window.addEventListener("load", () => {
-  startRegalitoTopRotation();
-  setTimeout(() => showRegalitoBubble("welcome"), 1000);
+  setTimeout(() => showRegalitoBubble("welcome"), 900);
 });
 
 window.addEventListener("scroll", () => {
-  if (window.scrollY > 180) hideRegalitoBubble();
+  if (window.scrollY > 220) hideRegalitoBubble();
 }, { passive: true });
 
 document.addEventListener("DOMContentLoaded", () => {

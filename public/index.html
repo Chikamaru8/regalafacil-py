@@ -68,66 +68,25 @@
     .glass { background: rgba(255, 255, 255, 0.92); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
     .dark .glass { background: rgba(15, 23, 42, 0.88); }
 
-    /* Movimiento llamativo para Regalito a la altura del ojo */
-    @keyframes botWiggle {
-      0%, 100% { transform: translateY(0px) rotate(0deg); }
-      20% { transform: translateY(-4px) rotate(-6deg); }
-      40% { transform: translateY(-2px) rotate(6deg); }
-      60% { transform: translateY(-5px) rotate(-3deg); }
-      80% { transform: translateY(-1px) rotate(2deg); }
+    /* Animación viva pero suave para el único Regalito Bot flotante */
+    @keyframes botAlive {
+      0%, 100% { transform: translateY(0px) rotate(0deg) scale(1); }
+      18% { transform: translateY(-6px) rotate(-5deg) scale(1.04); }
+      34% { transform: translateY(-2px) rotate(5deg) scale(1.02); }
+      50% { transform: translateY(-7px) rotate(-2deg) scale(1.04); }
+      68% { transform: translateY(0px) rotate(0deg) scale(1); }
     }
-    .animate-bot-wiggle {
-      animation: botWiggle 3.6s ease-in-out infinite;
-    }
-
-    @keyframes floatBot {
-      0%, 100% { transform: translateY(0px); }
-      50% { transform: translateY(-5px); }
-    }
-    .animate-float-bot {
-      animation: floatBot 3.2s ease-in-out infinite;
+    .animate-bot-alive {
+      animation: botAlive 4.2s ease-in-out infinite;
     }
 
-    /* Brillo sutil en botón Explorar */
-    @keyframes shimmerSweep {
-      0% { transform: translateX(-120%) skewX(-18deg); }
-      100% { transform: translateX(220%) skewX(-18deg); }
+    @keyframes botRingPulse {
+      0% { transform: scale(1); opacity: 0.55; }
+      70% { transform: scale(1.22); opacity: 0; }
+      100% { transform: scale(1.22); opacity: 0; }
     }
-    .btn-explore-shimmer::after {
-      content: "";
-      position: absolute;
-      inset: 0;
-      width: 45%;
-      background: linear-gradient(90deg, transparent, rgba(255,255,255,0.35), transparent);
-      animation: shimmerSweep 2.8s infinite;
-      pointer-events: none;
-    }
-
-    /* Modo Explorar estilo TikTok 3D */
-    .explore-feed {
-      height: 100dvh;
-      overflow-y: auto;
-      scroll-snap-type: y mandatory;
-      scroll-behavior: smooth;
-    }
-    .explore-slide {
-      height: 100dvh;
-      width: 100%;
-      scroll-snap-align: start;
-      scroll-snap-stop: always;
-      perspective: 1200px;
-    }
-    .explore-card-3d {
-      transform-style: preserve-3d;
-      transition: transform 0.22s ease-out, box-shadow 0.22s ease-out;
-      will-change: transform;
-    }
-    @keyframes cardFloat3D {
-      0%, 100% { transform: rotateX(1.5deg) rotateY(-1.5deg) translateY(0px); }
-      50% { transform: rotateX(-1.5deg) rotateY(1.5deg) translateY(-6px); }
-    }
-    .explore-card-idle {
-      animation: cardFloat3D 5.5s ease-in-out infinite;
+    .bot-pulse-ring {
+      animation: botRingPulse 2.8s cubic-bezier(0.2, 0.8, 0.2, 1) infinite;
     }
   </style>
 </head>
@@ -144,7 +103,6 @@
         <span class="text-slate-200 font-medium truncate">Directo por WhatsApp · Sin comisiones</span>
       </div>
       <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
-        <!-- Botón Modo Claro / Oscuro -->
         <button
           type="button"
           id="themeToggleBtn"
@@ -221,94 +179,81 @@
   <!-- CONTENIDO PRINCIPAL -->
   <div class="max-w-6xl mx-auto w-full px-4 sm:px-6 pt-3.5 flex-1 flex flex-col gap-4">
 
-    <!-- BARRA A LA ALTURA DEL OJO: REGALITO ANIMADO (IZQUIERDA) + BOTÓN EXPLORAR 3D (DERECHA) -->
-    <section class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
-      <!-- Regalito interactivo esquina superior izquierda -->
-      <button
-        type="button"
-        onclick="openGiftAssistant()"
-        class="group flex items-center gap-3 bg-white dark:bg-slate-900 border border-[#EFE8E3] dark:border-slate-800 hover:border-brand-500/60 rounded-2xl px-3 py-2 shadow-xs hover:shadow-md transition text-left cursor-pointer flex-1 min-w-0"
-      >
-        <div class="relative shrink-0">
-          <div class="w-11 h-11 rounded-2xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200/80 dark:border-rose-500/30 flex items-center justify-center p-1">
-            <img src="/regalito.png" alt="Regalito Bot" class="w-full h-full object-contain animate-bot-wiggle">
-          </div>
-          <span class="absolute -top-1 -right-1 flex h-3 w-3">
-            <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-brand-500 opacity-75"></span>
-            <span class="relative inline-flex rounded-full h-3 w-3 bg-brand-600 border-2 border-white dark:border-slate-900"></span>
-          </span>
-        </div>
-        <div class="min-w-0 flex-1">
-          <div class="flex items-center gap-1.5">
-            <span class="text-[10px] font-extrabold uppercase tracking-wider text-brand-600 dark:text-rose-400">Regalito te ayuda</span>
-            <span class="text-[10px] text-slate-400">· Tocá acá</span>
-          </div>
-          <p id="regalitoTopSpeech" class="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 truncate">
-            ¿Buscás producto, servicio o comida hoy?
-          </p>
-        </div>
-        <span class="shrink-0 w-7 h-7 rounded-xl bg-rose-50 dark:bg-slate-800 text-brand-600 dark:text-rose-400 flex items-center justify-center group-hover:translate-x-0.5 transition">
-          <i data-lucide="chevron-right" class="w-4 h-4"></i>
-        </span>
-      </button>
-
-      <!-- Botón Modo Explorar (Scroll Infinito 3D estilo TikTok) -->
-      <button
-        type="button"
-        onclick="openExploreMode()"
-        class="btn-explore-shimmer relative overflow-hidden shrink-0 flex items-center justify-center gap-2 px-4 py-2.5 sm:py-3 rounded-2xl bg-gradient-to-r from-brand-600 via-rose-500 to-amber-500 text-white font-display font-extrabold text-xs sm:text-sm shadow-lg shadow-brand-600/25 hover:brightness-110 active:scale-[0.98] transition cursor-pointer"
-      >
-        <i data-lucide="flame" class="w-4 h-4 fill-white"></i>
-        <span>Explorar 3D</span>
-        <span class="text-[10px] font-bold bg-black/20 px-2 py-0.5 rounded-full">Nuevo</span>
-      </button>
-    </section>
-
-    <!-- BLOQUE UNIFICADO DE FILTROS -->
-    <section class="bg-white dark:bg-slate-900 rounded-3xl border border-[#EFE8E3] dark:border-slate-800 shadow-xs p-3.5 sm:p-4 space-y-3 transition-colors">
-      <!-- SELECTOR PRINCIPAL POR RUBRO -->
-      <div>
-        <span class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">¿Qué estás buscando?</span>
-        <div class="flex gap-2 overflow-x-auto no-scrollbar pb-0.5" id="kindFilters">
-          <button type="button" onclick="setKindFilter('all', this)" data-kind="all" class="kind-chip active shrink-0 px-3.5 py-2 rounded-2xl text-xs font-bold bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-sm flex items-center gap-1.5 transition cursor-pointer">
+    <!-- BARRA COMPACTA DE FILTROS (DESPLEGABLE PARA MANTENER LA PANTALLA LIMPIA) -->
+    <section class="bg-white dark:bg-slate-900 rounded-3xl border border-[#EFE8E3] dark:border-slate-800 shadow-xs p-3 sm:p-3.5 transition-colors">
+      <div class="flex items-center gap-2">
+        <!-- Chips rápidos en una sola fila deslizable -->
+        <div class="flex gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar flex-1 py-0.5" id="kindFilters">
+          <button type="button" onclick="setKindFilter('all', this)" data-kind="all" class="kind-chip active shrink-0 px-3 py-1.5 rounded-2xl text-xs font-bold bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-sm flex items-center gap-1.5 transition cursor-pointer">
             <span>✨</span> Todo
           </button>
-          <button type="button" onclick="setKindFilter('product', this)" data-kind="product" class="kind-chip shrink-0 px-3.5 py-2 rounded-2xl text-xs font-semibold bg-rose-50 dark:bg-rose-500/10 text-brand-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 hover:border-brand-500 flex items-center gap-1.5 transition cursor-pointer">
+          <button type="button" onclick="setKindFilter('product', this)" data-kind="product" class="kind-chip shrink-0 px-3 py-1.5 rounded-2xl text-xs font-semibold bg-rose-50 dark:bg-rose-500/10 text-brand-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 hover:border-brand-500 flex items-center gap-1.5 transition cursor-pointer">
             <span>🎁</span> Productos
           </button>
-          <button type="button" onclick="setKindFilter('service', this)" data-kind="service" class="kind-chip shrink-0 px-3.5 py-2 rounded-2xl text-xs font-semibold bg-sky-50 dark:bg-sky-500/10 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-500/30 hover:border-sky-500 flex items-center gap-1.5 transition cursor-pointer">
+          <button type="button" onclick="setKindFilter('service', this)" data-kind="service" class="kind-chip shrink-0 px-3 py-1.5 rounded-2xl text-xs font-semibold bg-sky-50 dark:bg-sky-500/10 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-500/30 hover:border-sky-500 flex items-center gap-1.5 transition cursor-pointer">
             <span>🔧</span> Servicios
           </button>
-          <button type="button" onclick="setKindFilter('food', this)" data-kind="food" class="kind-chip shrink-0 px-3.5 py-2 rounded-2xl text-xs font-semibold bg-amber-50 dark:bg-amber-500/10 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 hover:border-amber-500 flex items-center gap-1.5 transition cursor-pointer">
+          <button type="button" onclick="setKindFilter('food', this)" data-kind="food" class="kind-chip shrink-0 px-3 py-1.5 rounded-2xl text-xs font-semibold bg-amber-50 dark:bg-amber-500/10 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 hover:border-amber-500 flex items-center gap-1.5 transition cursor-pointer">
             <span>🍔</span> Gastronomía
           </button>
+
+          <span class="w-px bg-[#EAE1DC] dark:bg-slate-800 my-1 shrink-0"></span>
+
+          <!-- Filtro directo de Ofertas activas -->
+          <button type="button" id="offerFilterBtn" onclick="toggleOffersFilter()" class="shrink-0 px-3 py-1.5 rounded-2xl text-xs font-semibold bg-orange-50 dark:bg-orange-500/10 text-orange-700 dark:text-orange-300 border border-orange-200 dark:border-orange-500/30 hover:border-orange-500 flex items-center gap-1.5 transition cursor-pointer">
+            <span>🔥</span> Ofertas
+          </button>
+
+          <!-- Filtro directo de Más consultados -->
+          <button type="button" id="popularFilterBtn" onclick="togglePopularFilter()" class="shrink-0 px-3 py-1.5 rounded-2xl text-xs font-semibold bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-500/30 hover:border-violet-500 flex items-center gap-1.5 transition cursor-pointer">
+            <span>⭐</span> Más consultados
+          </button>
         </div>
+
+        <!-- Botón desplegable para Presupuesto y Categorías -->
+        <button
+          type="button"
+          id="filtersToggleBtn"
+          onclick="toggleFiltersPanel()"
+          aria-expanded="false"
+          aria-controls="filtersDrawer"
+          class="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-2xl text-xs font-bold bg-[#F6F1EE] dark:bg-slate-800 hover:bg-[#EFE7E2] dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-[#E7DDD7] dark:border-slate-700 transition cursor-pointer"
+        >
+          <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 text-brand-600 dark:text-rose-400"></i>
+          <span class="hidden sm:inline">¿Qué buscás?</span>
+          <span class="sm:hidden">Filtros</span>
+          <span id="filtersBadge" class="hidden px-1.5 py-0.5 text-[10px] font-extrabold rounded-full bg-brand-600 text-white leading-none">0</span>
+          <i id="filtersChevron" data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-400 transition-transform duration-200"></i>
+        </button>
       </div>
 
-      <div class="pt-2 border-t border-[#F4ECE7] dark:border-slate-800">
-        <div class="flex items-center gap-2 mb-1.5">
-          <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Presupuesto máximo</span>
-          <span id="budgetLabel" class="text-xs font-bold text-brand-600 dark:text-rose-400">Todos los precios</span>
+      <!-- PANEL DESPLEGABLE (OCULTO POR DEFECTO) -->
+      <div id="filtersDrawer" class="hidden pt-3 mt-3 border-t border-[#F4ECE7] dark:border-slate-800 space-y-3 animate-pop">
+        <div>
+          <div class="flex items-center gap-2 mb-1.5">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Presupuesto máximo</span>
+            <span id="budgetLabel" class="text-xs font-bold text-brand-600 dark:text-rose-400">Todos los precios</span>
+          </div>
+          <div class="flex gap-2 overflow-x-auto no-scrollbar pb-0.5" id="budgetFilters">
+            <button type="button" onclick="setBudgetFilter(0, this)" class="budget-chip active shrink-0 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-sm transition cursor-pointer">
+              Todos
+            </button>
+            <button type="button" onclick="setBudgetFilter(100000, this)" class="budget-chip shrink-0 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#F6F1EE] dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-[#E7DDD7] dark:border-slate-700 hover:border-slate-400 transition cursor-pointer">
+              Hasta Gs. 100.000
+            </button>
+            <button type="button" onclick="setBudgetFilter(200000, this)" class="budget-chip shrink-0 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#F6F1EE] dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-[#E7DDD7] dark:border-slate-700 hover:border-slate-400 transition cursor-pointer">
+              Hasta Gs. 200.000
+            </button>
+            <button type="button" onclick="setBudgetFilter(500000, this)" class="budget-chip shrink-0 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#F6F1EE] dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-[#E7DDD7] dark:border-slate-700 hover:border-slate-400 transition cursor-pointer">
+              Hasta Gs. 500.000
+            </button>
+          </div>
         </div>
-        <div class="flex gap-2 overflow-x-auto no-scrollbar pb-0.5" id="budgetFilters">
-          <button type="button" onclick="setBudgetFilter(0, this)" class="budget-chip active shrink-0 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-sm transition cursor-pointer">
-            Todos
-          </button>
-          <button type="button" onclick="setBudgetFilter(100000, this)" class="budget-chip shrink-0 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#F6F1EE] dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-[#E7DDD7] dark:border-slate-700 hover:border-slate-400 transition cursor-pointer">
-            Hasta Gs. 100.000
-          </button>
-          <button type="button" onclick="setBudgetFilter(200000, this)" class="budget-chip shrink-0 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#F6F1EE] dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-[#E7DDD7] dark:border-slate-700 hover:border-slate-400 transition cursor-pointer">
-            Hasta Gs. 200.000
-          </button>
-          <button type="button" onclick="setBudgetFilter(500000, this)" class="budget-chip shrink-0 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#F6F1EE] dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-[#E7DDD7] dark:border-slate-700 hover:border-slate-400 transition cursor-pointer">
-            Hasta Gs. 500.000
-          </button>
-        </div>
-      </div>
 
-      <div class="pt-2 border-t border-[#F4ECE7] dark:border-slate-800">
-        <span class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">Categorías</span>
-        <div class="flex gap-2 overflow-x-auto no-scrollbar pb-0.5" id="categoryFilters"></div>
+        <div class="pt-2 border-t border-[#F4ECE7] dark:border-slate-800">
+          <span class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">Categorías</span>
+          <div class="flex gap-2 overflow-x-auto no-scrollbar pb-0.5" id="categoryFilters"></div>
+        </div>
       </div>
     </section>
 
@@ -402,6 +347,7 @@
               class="appearance-none bg-white dark:bg-slate-900 border border-[#E2D7D0] dark:border-slate-700 hover:border-slate-400 text-slate-800 dark:text-slate-100 text-xs font-semibold rounded-xl pl-3 pr-8 py-2 focus:outline-none focus:border-brand-500 cursor-pointer transition shadow-2xs"
             >
               <option value="featured">Destacados</option>
+              <option value="popular">⭐ Más consultados</option>
               <option value="price_asc">Precio: menor a mayor</option>
               <option value="price_desc">Precio: mayor a menor</option>
               <option value="name_asc">Nombre: A - Z</option>
@@ -447,30 +393,39 @@
 
   </div>
 
-  <!-- REGALITO BOT FLOTANTE DISCRETO AL HACER SCROLL -->
-  <div class="fixed bottom-4 right-4 sm:bottom-5 sm:right-6 z-30 flex flex-col items-end gap-2">
+  <!-- ÚNICO REGALITO BOT FLOTANTE (ANIMADO, LLAMATIVO Y SIN ESTORBAR) -->
+  <div class="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-30 flex flex-col items-end gap-2">
     <div
       id="regalitoBubble"
       onclick="openGiftAssistant()"
-      class="hidden relative max-w-[215px] sm:max-w-[245px] bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 text-[11px] sm:text-xs font-semibold leading-snug px-3.5 py-2.5 rounded-2xl rounded-br-sm shadow-xl border border-[#E7DDD7] dark:border-slate-700 cursor-pointer animate-pop"
+      class="hidden relative max-w-[225px] sm:max-w-[250px] bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 text-[11px] sm:text-xs font-semibold leading-snug px-3.5 py-2.5 rounded-2xl rounded-br-sm shadow-2xl border border-rose-200 dark:border-rose-500/40 cursor-pointer animate-pop"
     >
-      <span>¡Hola! Soy Regalito 🤖✨ ¿Buscás producto, servicio o comida?</span>
-      <span class="absolute -bottom-1.5 right-6 w-3 h-3 bg-white dark:bg-slate-900 border-r border-b border-[#E7DDD7] dark:border-slate-700 rotate-45"></span>
+      <span>¡Hola! Soy Regalito 🤖✨ ¿Te ayudo a buscar?</span>
+      <span class="absolute -bottom-1.5 right-6 w-3 h-3 bg-white dark:bg-slate-900 border-r border-b border-rose-200 dark:border-rose-500/40 rotate-45"></span>
     </div>
 
-    <button
-      type="button"
-      onclick="openGiftAssistant()"
-      aria-label="Abrir asistente Regalito"
-      title="¡Hola! Soy Regalito"
-      class="group relative w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-white/95 dark:bg-slate-900/95 border-2 border-brand-100 dark:border-rose-500/40 shadow-xl shadow-brand-600/20 p-1.5 flex items-center justify-center focus:outline-none cursor-pointer transition transform hover:scale-105 active:scale-95"
-    >
-      <img
-        src="/regalito.png"
-        alt="Regalito Bot"
-        class="w-full h-full object-contain drop-shadow-md animate-float-bot pointer-events-none"
+    <div class="relative">
+      <!-- Halo animado sutil -->
+      <span class="bot-pulse-ring absolute inset-0 rounded-full bg-brand-500/40 pointer-events-none"></span>
+
+      <button
+        type="button"
+        onclick="openGiftAssistant()"
+        aria-label="Abrir asistente Regalito"
+        title="¡Hola! Soy Regalito · Tocame para ayudarte"
+        class="group relative w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-white dark:bg-slate-900 border-2 border-brand-500/70 shadow-2xl shadow-brand-600/30 p-1.5 flex items-center justify-center focus:outline-none cursor-pointer transition transform hover:scale-110 active:scale-95"
       >
-    </button>
+        <img
+          src="/regalito.png"
+          alt="Regalito Bot"
+          class="w-full h-full object-contain drop-shadow-md animate-bot-alive pointer-events-none"
+        >
+        <span class="absolute -top-0.5 -right-0.5 flex h-3.5 w-3.5">
+          <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+          <span class="relative inline-flex rounded-full h-3.5 w-3.5 bg-emerald-500 border-2 border-white dark:border-slate-900"></span>
+        </span>
+      </button>
+    </div>
   </div>
 
   <!-- ===================================================================== -->
@@ -569,6 +524,17 @@
               <i data-lucide="chevron-right" class="w-4 h-4 text-brand-600 dark:text-rose-400 shrink-0"></i>
             </button>
 
+            <button type="button" onclick="regalitoQuickAction('offers')" class="w-full p-3.5 rounded-2xl border-2 border-orange-100 dark:border-orange-500/30 hover:border-orange-500 bg-orange-50/70 dark:bg-orange-500/10 text-left transition flex items-center justify-between active:scale-[0.98] cursor-pointer">
+              <div class="flex items-center gap-3">
+                <span class="text-2xl">🔥</span>
+                <div>
+                  <span class="font-display font-bold text-xs sm:text-sm text-slate-900 dark:text-white block">Ver ofertas con descuento</span>
+                  <span class="text-[11px] text-slate-600 dark:text-slate-300">Aprovechá precios rebajados por tiempo limitado</span>
+                </div>
+              </div>
+              <i data-lucide="chevron-right" class="w-4 h-4 text-orange-600 dark:text-orange-400 shrink-0"></i>
+            </button>
+
             <button type="button" onclick="regalitoQuickAction('service')" class="w-full p-3.5 rounded-2xl border-2 border-sky-100 dark:border-sky-500/30 hover:border-sky-500 bg-sky-50/70 dark:bg-sky-500/10 text-left transition flex items-center justify-between active:scale-[0.98] cursor-pointer">
               <div class="flex items-center gap-3">
                 <span class="text-2xl">🔧</span>
@@ -589,17 +555,6 @@
                 </div>
               </div>
               <i data-lucide="chevron-right" class="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0"></i>
-            </button>
-
-            <button type="button" onclick="closeGiftAssistant(); openExploreMode();" class="w-full p-3.5 rounded-2xl border-2 border-purple-100 dark:border-purple-500/30 hover:border-purple-500 bg-purple-50/70 dark:bg-purple-500/10 text-left transition flex items-center justify-between active:scale-[0.98] cursor-pointer">
-              <div class="flex items-center gap-3">
-                <span class="text-2xl">🔥</span>
-                <div>
-                  <span class="font-display font-bold text-xs sm:text-sm text-slate-900 dark:text-white block">Descubrir en Modo Explorar 3D</span>
-                  <span class="text-[11px] text-slate-600 dark:text-slate-300">Deslizá hacia arriba y descubrí ofertas y novedades</span>
-                </div>
-              </div>
-              <i data-lucide="chevron-right" class="w-4 h-4 text-purple-700 dark:text-purple-400 shrink-0"></i>
             </button>
 
             <a href="/admin.html?modo=registro" class="w-full p-3.5 rounded-2xl border-2 border-slate-200 dark:border-slate-700 hover:border-slate-900 dark:hover:border-slate-400 bg-slate-50 dark:bg-slate-800/70 text-left transition flex items-center justify-between active:scale-[0.98]">
@@ -684,43 +639,14 @@
   </div>
 
   <!-- ===================================================================== -->
-  <!-- MODAL 3: MODO EXPLORAR 3D (SCROLL INFINITO ESTILO TIKTOK) -->
-  <!-- ===================================================================== -->
-  <div id="exploreModal" role="dialog" aria-modal="true" class="fixed inset-0 z-50 hidden bg-slate-950 text-white">
-    <!-- Barra superior flotante -->
-    <div class="fixed top-0 left-0 right-0 z-20 px-4 py-3 flex items-center justify-between bg-gradient-to-b from-black/80 via-black/40 to-transparent pointer-events-none">
-      <div class="flex items-center gap-2 pointer-events-auto">
-        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 backdrop-blur-md border border-white/20 text-xs font-display font-extrabold">
-          <span>🔥</span> Explorar 3D
-        </span>
-        <span class="hidden sm:inline text-[11px] text-slate-300">Deslizá hacia arriba para descubrir</span>
-      </div>
-      <button
-        type="button"
-        id="exploreCloseBtn"
-        onclick="closeExploreMode()"
-        aria-label="Cerrar modo explorar"
-        class="pointer-events-auto inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md border border-white/20 text-xs font-bold text-white transition active:scale-95 cursor-pointer"
-      >
-        <i data-lucide="x" class="w-4 h-4"></i>
-        <span>Salir</span>
-      </button>
-    </div>
-
-    <!-- Feed vertical con snap -->
-    <div id="exploreFeed" class="explore-feed no-scrollbar"></div>
-  </div>
-
-  <!-- ===================================================================== -->
   <!-- SCRIPT -->
   <!-- ===================================================================== -->
-  <script src="/tienda.js?v=6"></script>
+  <script src="/tienda.js?v=7"></script>
   <script>
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         if (typeof closeProductModal === "function") closeProductModal();
         if (typeof closeGiftAssistant === "function") closeGiftAssistant();
-        if (typeof closeExploreMode === "function") closeExploreMode();
       }
     });
   </script>
