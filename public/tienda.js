@@ -2,9 +2,7 @@ const BRAND_NAME = "Regalafacil PY";
 let appData = { settings: {}, seller: null, sellers: [], cities: [], categories: [], tags: [], products: [] };
 let state = {
   search: "",
-  kind: "all",
-  offersOnly: false,
-  popularOnly: false,
+  viewMode: "all", // 'all' | 'product' | 'service' | 'food' | 'offers' | 'popular'
   categoryId: "",
   maxBudget: 0,
   cities: [],
@@ -17,14 +15,12 @@ let currentProduct = null;
 let pendingRef = "";
 let currentActiveImageId = null;
 
-// Estado de selección de fecha y horario para servicios antes de enviar a WhatsApp
 let serviceSchedule = {
   dateIso: "",
   dateLabel: "",
   slot: "A coordinar"
 };
 
-// Estado de pedido rápido para gastronomía (cantidades por product.id y nota corta)
 let foodOrder = {
   quantities: {},
   note: ""
@@ -239,6 +235,17 @@ function generateRef() {
   return Array.from(r, x => chars[x % chars.length]).join('');
 }
 
+// ---------- Código de verificación anti-alteración de precio ----------
+function buildPriceSeal(ref, productId, priceGs) {
+  const raw = `${ref}|${productId}|${Math.round(Number(priceGs) || 0)}`;
+  let hash = 2166136261;
+  for (let i = 0; i < raw.length; i++) {
+    hash ^= raw.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36).toUpperCase().padStart(5, '0').slice(0, 5);
+}
+
 // ---------- Popularidad / Más consultados ----------
 function bumpLocalPopularity(productId, weight = 1) {
   if (!productId) return;
@@ -275,7 +282,7 @@ function getColorObjects(p) {
   }).filter(c => c.name);
 }
 
-// ---------- Gastronomía: ítems del mismo local y resumen de pedido ----------
+// ---------- Gastronomía ----------
 function getLocalFoodItems(product) {
   const ownerKey = getProductOwnerKey(product);
   const all = appData.products || [];
@@ -315,7 +322,7 @@ function getFoodTotal(mainProduct) {
   return getSelectedFoodLines(mainProduct).reduce((acc, line) => acc + line.subtotal, 0);
 }
 
-// ---------- WhatsApp y registro del pedido ----------
+// ---------- WhatsApp con sello de verificación de precio y registro del pedido ----------
 function buildWhatsAppUrl(product, price, ref) {
   const owner = getProductSeller(product);
   const sellerName = owner?.name ? ` (${owner.name})` : "";
@@ -326,13 +333,14 @@ function buildWhatsAppUrl(product, price, ref) {
   const activeImgIndex = images.findIndex(img => String(img.id) === String(currentActiveImageId));
   const kind = getItemKind(product);
   const loc = getLocationLabel(product);
+  const seal = buildPriceSeal(ref, product.id, price);
 
   if (kind === "service") {
     let message = `¡Hola${sellerName}! Consulto por este servicio en *${BRAND_NAME}*:\n\n`;
-    message += `🔖 Ref: *#${ref}*\n`;
+    message += `🔖 Ref: *#${ref}* (Cód: ${seal})\n`;
     message += `🔧 Servicio: *${product.name}*\n`;
     if (Number(price) > 0) {
-      message += `💰 Referencia: *${formatGs(price)}*\n`;
+      message += `💰 Referencia catálogo: *${formatGs(price)}*\n`;
     }
     if (loc) {
       message += `📍 Zona: *${loc}*\n`;
@@ -346,7 +354,7 @@ function buildWhatsAppUrl(product, price, ref) {
     if (product.description && String(product.description).trim()) {
       message += `📝 Detalle: ${String(product.description).trim()}\n`;
     }
-    message += `\n🔗 Ver publicación: ${productUrl}\n\n`;
+    message += `\n🔗 Verificar ficha oficial: ${productUrl}\n\n`;
     message += `¿Tenés disponibilidad en esa fecha y horario o qué horario me recomendás?`;
     return `https://wa.me/${getProductPhone(product)}?text=${encodeURIComponent(message)}`;
   }
@@ -354,14 +362,15 @@ function buildWhatsAppUrl(product, price, ref) {
   if (kind === "food") {
     const lines = getSelectedFoodLines(product);
     const total = lines.reduce((sum, l) => sum + l.subtotal, 0);
+    const foodSeal = buildPriceSeal(ref, product.id, total);
     let message = `¡Hola${sellerName}! Quiero hacer este pedido en *${BRAND_NAME}*:\n\n`;
-    message += `🔖 Ref: *#${ref}*\n`;
+    message += `🔖 Ref: *#${ref}* (Cód: ${foodSeal})\n`;
     message += `🍔 Pedido:\n`;
     for (const l of lines) {
       message += `• ${l.qty}x *${l.product.name}* (${formatGs(l.subtotal)})\n`;
     }
     if (total > 0) {
-      message += `💰 Total estimado: *${formatGs(total)}*\n`;
+      message += `💰 Total catálogo: *${formatGs(total)}*\n`;
     }
     if (loc) {
       message += `📍 Zona: *${loc}*\n`;
@@ -369,15 +378,15 @@ function buildWhatsAppUrl(product, price, ref) {
     if (foodOrder.note && String(foodOrder.note).trim()) {
       message += `📝 Aclaración: ${String(foodOrder.note).trim()}\n`;
     }
-    message += `\n🔗 Ver local/ítem: ${productUrl}\n\n`;
+    message += `\n🔗 Verificar menú oficial: ${productUrl}\n\n`;
     message += `¿Está disponible para pedir ahora y cómo coordinamos?`;
     return `https://wa.me/${getProductPhone(product)}?text=${encodeURIComponent(message)}`;
   }
 
   let message = `¡Hola${sellerName}! Me interesa este producto de *${BRAND_NAME}*:\n\n`;
-  message += `🔖 Ref: *#${ref}*\n`;
+  message += `🔖 Ref: *#${ref}* (Cód: ${seal})\n`;
   message += `🛍️ Producto: *${product.name}*\n`;
-  message += `💰 Precio: *${formatGs(price)}*\n`;
+  message += `💰 Precio catálogo: *${formatGs(price)}*\n`;
   if (loc) {
     message += `📍 Zona: *${loc}*\n`;
   }
@@ -404,7 +413,7 @@ function buildWhatsAppUrl(product, price, ref) {
     if (parts.length) message += `🎁 Búsqueda: *${parts.join(" · ")}*\n`;
   }
 
-  message += `\n🔗 Ver producto: ${productUrl}\n\n`;
+  message += `\n🔗 Verificar precio oficial: ${productUrl}\n\n`;
   message += `¿Tienen disponibilidad y cómo coordinamos?`;
 
   return `https://wa.me/${getProductPhone(product)}?text=${encodeURIComponent(message)}`;
@@ -626,15 +635,15 @@ function updateCityButtonLabel() {
   }
 }
 
-function toggleCityDropdown() {
+window.toggleCityDropdown = function() {
   const dd = document.getElementById("cityDropdown");
   const sellerDd = document.getElementById("sellerDropdown");
   if (sellerDd) sellerDd.classList.add("hidden");
   if (!dd) return;
   dd.classList.toggle("hidden");
-}
+};
 
-function toggleCitySelection(cityKey) {
+window.toggleCitySelection = function(cityKey) {
   const idx = state.cities.indexOf(cityKey);
   if (idx >= 0) {
     state.cities.splice(idx, 1);
@@ -643,15 +652,15 @@ function toggleCitySelection(cityKey) {
   }
   updateCityButtonLabel();
   renderProducts();
-}
+};
 
-function clearCityFilter() {
+window.clearCityFilter = function() {
   state.cities = [];
   renderCities();
   renderProducts();
   const dd = document.getElementById("cityDropdown");
   if (dd) dd.classList.add("hidden");
-}
+};
 
 document.addEventListener("click", (e) => {
   const cityWrap = document.getElementById("cityFilterWrap");
@@ -702,9 +711,13 @@ function renderCategories() {
   const container = document.getElementById("categoryFilters");
   if (!container) return;
 
-  const relevantProducts = (appData.products || []).filter(p =>
-    state.kind === "all" || getItemKind(p) === state.kind
-  );
+  const relevantProducts = (appData.products || []).filter(p => {
+    if (state.viewMode === "product") return getItemKind(p) === "product";
+    if (state.viewMode === "service") return getItemKind(p) === "service";
+    if (state.viewMode === "food") return getItemKind(p) === "food";
+    if (state.viewMode === "offers") return hasActiveOffer(p);
+    return true;
+  });
 
   const activeCatIds = new Set(
     relevantProducts
@@ -717,67 +730,48 @@ function renderCategories() {
   const baseCls = "bg-[#F6F1EE] dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-[#E7DDD7] dark:border-slate-700 hover:border-slate-400 font-semibold";
   const activeCls = "active bg-brand-600 text-white shadow-sm shadow-brand-500/20 font-bold";
 
-  let html = `<button onclick="setCategoryFilter('', this)" class="cat-chip ${isAllActive ? activeCls : baseCls} shrink-0 px-3.5 py-2 rounded-2xl text-xs flex items-center gap-1.5 transition cursor-pointer"><span>🔥</span> Todo</button>`;
+  let html = `<button type="button" onclick="setCategoryFilter('', this)" class="cat-chip ${isAllActive ? activeCls : baseCls} shrink-0 px-3.5 py-2 rounded-2xl text-xs flex items-center gap-1.5 transition cursor-pointer"><span>🔥</span> Todo</button>`;
 
   (appData.categories || [])
     .filter(c => activeCatIds.has(String(c.id)))
     .forEach(c => {
       const active = String(state.categoryId) === String(c.id);
-      html += `<button onclick="setCategoryFilter('${c.id}', this)" class="cat-chip ${active ? activeCls : baseCls} shrink-0 px-3.5 py-2 rounded-2xl text-xs flex items-center gap-1.5 transition cursor-pointer"><span>📁</span> ${esc(c.name)}</button>`;
+      html += `<button type="button" onclick="setCategoryFilter('${c.id}', this)" class="cat-chip ${active ? activeCls : baseCls} shrink-0 px-3.5 py-2 rounded-2xl text-xs flex items-center gap-1.5 transition cursor-pointer"><span>📁</span> ${esc(c.name)}</button>`;
     });
 
   container.innerHTML = html;
 }
 
-function updateKindChipStyles(activeKind) {
-  const baseByKind = {
-    all: "kind-chip shrink-0 px-3 py-1.5 rounded-2xl text-xs font-semibold bg-[#F6F1EE] dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-[#E7DDD7] dark:border-slate-700 hover:border-slate-400 flex items-center gap-1.5 transition cursor-pointer",
-    product: "kind-chip shrink-0 px-3 py-1.5 rounded-2xl text-xs font-semibold bg-rose-50 dark:bg-rose-500/10 text-brand-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 hover:border-brand-500 flex items-center gap-1.5 transition cursor-pointer",
-    service: "kind-chip shrink-0 px-3 py-1.5 rounded-2xl text-xs font-semibold bg-sky-50 dark:bg-sky-500/10 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-500/30 hover:border-sky-500 flex items-center gap-1.5 transition cursor-pointer",
-    food: "kind-chip shrink-0 px-3 py-1.5 rounded-2xl text-xs font-semibold bg-amber-50 dark:bg-amber-500/10 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 hover:border-amber-500 flex items-center gap-1.5 transition cursor-pointer"
+/* ---------- 6 Botones mutuamente excluyentes ---------- */
+function updateViewChipStyles(activeMode) {
+  const baseByView = {
+    all: "view-chip shrink-0 px-3 py-1.5 rounded-2xl text-xs font-semibold bg-[#F6F1EE] dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-[#E7DDD7] dark:border-slate-700 hover:border-slate-400 flex items-center gap-1.5 transition cursor-pointer",
+    product: "view-chip shrink-0 px-3 py-1.5 rounded-2xl text-xs font-semibold bg-rose-50 dark:bg-rose-500/10 text-brand-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 hover:border-brand-500 flex items-center gap-1.5 transition cursor-pointer",
+    service: "view-chip shrink-0 px-3 py-1.5 rounded-2xl text-xs font-semibold bg-sky-50 dark:bg-sky-500/10 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-500/30 hover:border-sky-500 flex items-center gap-1.5 transition cursor-pointer",
+    food: "view-chip shrink-0 px-3 py-1.5 rounded-2xl text-xs font-semibold bg-amber-50 dark:bg-amber-500/10 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 hover:border-amber-500 flex items-center gap-1.5 transition cursor-pointer",
+    offers: "view-chip shrink-0 px-3 py-1.5 rounded-2xl text-xs font-semibold bg-orange-50 dark:bg-orange-500/10 text-orange-700 dark:text-orange-300 border border-orange-200 dark:border-orange-500/30 hover:border-orange-500 flex items-center gap-1.5 transition cursor-pointer",
+    popular: "view-chip shrink-0 px-3 py-1.5 rounded-2xl text-xs font-semibold bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-500/30 hover:border-violet-500 flex items-center gap-1.5 transition cursor-pointer"
   };
 
-  const activeByKind = {
-    all: "kind-chip active shrink-0 px-3 py-1.5 rounded-2xl text-xs font-bold bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-sm flex items-center gap-1.5 transition cursor-pointer",
-    product: "kind-chip active shrink-0 px-3 py-1.5 rounded-2xl text-xs font-bold bg-brand-600 text-white shadow-sm flex items-center gap-1.5 transition cursor-pointer",
-    service: "kind-chip active shrink-0 px-3 py-1.5 rounded-2xl text-xs font-bold bg-sky-600 text-white shadow-sm flex items-center gap-1.5 transition cursor-pointer",
-    food: "kind-chip active shrink-0 px-3 py-1.5 rounded-2xl text-xs font-bold bg-amber-600 text-white shadow-sm flex items-center gap-1.5 transition cursor-pointer"
+  const activeByView = {
+    all: "view-chip active shrink-0 px-3 py-1.5 rounded-2xl text-xs font-bold bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-sm flex items-center gap-1.5 transition cursor-pointer",
+    product: "view-chip active shrink-0 px-3 py-1.5 rounded-2xl text-xs font-bold bg-brand-600 text-white shadow-sm flex items-center gap-1.5 transition cursor-pointer",
+    service: "view-chip active shrink-0 px-3 py-1.5 rounded-2xl text-xs font-bold bg-sky-600 text-white shadow-sm flex items-center gap-1.5 transition cursor-pointer",
+    food: "view-chip active shrink-0 px-3 py-1.5 rounded-2xl text-xs font-bold bg-amber-600 text-white shadow-sm flex items-center gap-1.5 transition cursor-pointer",
+    offers: "view-chip active shrink-0 px-3 py-1.5 rounded-2xl text-xs font-bold bg-orange-600 text-white shadow-sm flex items-center gap-1.5 transition cursor-pointer",
+    popular: "view-chip active shrink-0 px-3 py-1.5 rounded-2xl text-xs font-bold bg-violet-600 text-white shadow-sm flex items-center gap-1.5 transition cursor-pointer"
   };
 
-  document.querySelectorAll(".kind-chip").forEach(btn => {
-    const k = btn.dataset.kind || "all";
-    btn.className = k === activeKind ? (activeByKind[k] || activeByKind.all) : (baseByKind[k] || baseByKind.all);
+  document.querySelectorAll(".view-chip").forEach(btn => {
+    const v = btn.dataset.view || "all";
+    btn.className = v === activeMode ? (activeByView[v] || activeByView.all) : (baseByView[v] || baseByView.all);
   });
-}
-
-function updateSpecialFilterButtons() {
-  const offerBtn = document.getElementById("offerFilterBtn");
-  if (offerBtn) {
-    offerBtn.className = state.offersOnly
-      ? "shrink-0 px-3 py-1.5 rounded-2xl text-xs font-bold bg-orange-600 text-white shadow-sm flex items-center gap-1.5 transition cursor-pointer"
-      : "shrink-0 px-3 py-1.5 rounded-2xl text-xs font-semibold bg-orange-50 dark:bg-orange-500/10 text-orange-700 dark:text-orange-300 border border-orange-200 dark:border-orange-500/30 hover:border-orange-500 flex items-center gap-1.5 transition cursor-pointer";
-  }
-
-  const popBtn = document.getElementById("popularFilterBtn");
-  if (popBtn) {
-    popBtn.className = state.popularOnly
-      ? "shrink-0 px-3 py-1.5 rounded-2xl text-xs font-bold bg-violet-600 text-white shadow-sm flex items-center gap-1.5 transition cursor-pointer"
-      : "shrink-0 px-3 py-1.5 rounded-2xl text-xs font-semibold bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-500/30 hover:border-violet-500 flex items-center gap-1.5 transition cursor-pointer";
-  }
 }
 
 function updateCatalogHeading() {
   const titleEl = document.getElementById("catalogTitle");
   if (!titleEl) return;
 
-  if (state.offersOnly) {
-    titleEl.textContent = "🔥 Ofertas con descuento";
-    return;
-  }
-  if (state.popularOnly) {
-    titleEl.textContent = "⭐ Más consultados";
-    return;
-  }
   if (state.categoryId !== "") {
     titleEl.textContent = "Filtrado por categoría";
     return;
@@ -786,47 +780,39 @@ function updateCatalogHeading() {
     all: "Catálogo",
     product: "🎁 Productos y Regalos",
     service: "🔧 Servicios disponibles",
-    food: "🍔 Gastronomía y Comidas"
+    food: "🍔 Gastronomía y Comidas",
+    offers: "🔥 Ofertas con descuento",
+    popular: "⭐ Más consultados"
   };
-  titleEl.textContent = titles[state.kind] || "Catálogo";
+  titleEl.textContent = titles[state.viewMode] || "Catálogo";
 }
 
-function setKindFilter(kind) {
-  state.kind = kind || "all";
+window.setCatalogView = function(mode) {
+  const nextMode = mode || "all";
+  state.viewMode = nextMode;
   state.categoryId = "";
-  if (state.kind !== "product") {
+
+  if (nextMode !== "product") {
     state.giftContext = null;
     document.getElementById("assistantResultBanner")?.classList.add("hidden");
   }
 
-  updateKindChipStyles(state.kind);
-  updateFiltersBadge();
-  updateCatalogHeading();
-  renderCategories();
-  renderProducts();
-}
-
-window.toggleOffersFilter = function() {
-  state.offersOnly = !state.offersOnly;
-  updateSpecialFilterButtons();
-  updateCatalogHeading();
-  renderProducts();
-};
-
-window.togglePopularFilter = function() {
-  state.popularOnly = !state.popularOnly;
   const sortSel = document.getElementById("sortSelect");
-  if (state.popularOnly) {
+  if (nextMode === "popular") {
     state.sort = "popular";
     if (sortSel) sortSel.value = "popular";
   } else if (state.sort === "popular") {
     state.sort = "featured";
     if (sortSel) sortSel.value = "featured";
   }
-  updateSpecialFilterButtons();
+
+  updateViewChipStyles(state.viewMode);
+  updateFiltersBadge();
   updateCatalogHeading();
+  renderCategories();
   renderProducts();
 };
+window.setKindFilter = window.setCatalogView;
 
 function getGiftMatchScore(product, giftContext) {
   if (!giftContext) return 0;
@@ -883,8 +869,12 @@ function getSearchMatchScore(product, query) {
 
 function getFilteredProducts() {
   let list = (appData.products || []).filter(p => {
-    const matchesKind = state.kind === "all" || getItemKind(p) === state.kind;
-    const matchesOffer = !state.offersOnly || hasActiveOffer(p);
+    let matchesView = true;
+    if (state.viewMode === "product") matchesView = getItemKind(p) === "product";
+    else if (state.viewMode === "service") matchesView = getItemKind(p) === "service";
+    else if (state.viewMode === "food") matchesView = getItemKind(p) === "food";
+    else if (state.viewMode === "offers") matchesView = hasActiveOffer(p);
+
     const matchesSearch = state.search === "" || getSearchMatchScore(p, state.search) >= 0;
     const matchesCat = state.categoryId === "" || String(p.category_id) === String(state.categoryId);
     const price = getEffectivePrice(p);
@@ -893,7 +883,7 @@ function getFilteredProducts() {
     const matchesCity = state.cities.length === 0 || state.cities.includes(prodCity);
     const ownerKey = getProductOwnerKey(p);
     const matchesSeller = state.sellers.length === 0 || state.sellers.includes(ownerKey);
-    return matchesKind && matchesOffer && matchesSearch && matchesCat && matchesBudget && matchesCity && matchesSeller;
+    return matchesView && matchesSearch && matchesCat && matchesBudget && matchesCity && matchesSeller;
   });
 
   const assistantTitleEl = document.getElementById("assistantTitleMsg");
@@ -923,7 +913,7 @@ function getFilteredProducts() {
     }
   }
 
-  if (state.sort === "popular" || state.popularOnly) {
+  if (state.sort === "popular" || state.viewMode === "popular") {
     list.sort((a, b) => getProductPopularityScore(b) - getProductPopularityScore(a));
   } else if (state.sort === "price_asc") {
     list.sort((a, b) => getEffectivePrice(a) - getEffectivePrice(b));
@@ -948,9 +938,7 @@ function renderProducts() {
   const list = getFilteredProducts();
 
   const hasActiveFilter =
-    state.kind !== "all" ||
-    state.offersOnly ||
-    state.popularOnly ||
+    state.viewMode !== "all" ||
     state.search !== "" ||
     state.categoryId !== "" ||
     state.maxBudget > 0 ||
@@ -971,7 +959,7 @@ function renderProducts() {
   if (emptyState) emptyState.classList.add("hidden");
   if (!grid) return;
 
-  const isPopularView = state.popularOnly || state.sort === "popular";
+  const isPopularView = state.viewMode === "popular" || state.sort === "popular";
 
   grid.innerHTML = list.map((p, index) => {
     const price = getEffectivePrice(p);
@@ -1015,7 +1003,6 @@ function renderProducts() {
 
         <div class="p-3.5 flex-1 flex flex-col justify-between gap-2">
           <div>
-            <!-- Nombre del local visible en la tarjeta -->
             <button
               type="button"
               onclick="event.stopPropagation(); filterBySingleSeller('${esc(ownerKey)}')"
@@ -1057,28 +1044,33 @@ function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 
-function handleSearch(val) {
+window.handleSearch = function(val) {
   state.search = val.trim().toLowerCase();
   document.getElementById("clearSearchBtn").classList.toggle("hidden", state.search === "");
   renderProducts();
-}
+};
 
-function clearSearch() {
+window.clearSearch = function() {
   const input = document.getElementById("searchInput");
   input.value = "";
   handleSearch("");
   input.focus();
-}
+};
 
-function handleSort(val) {
+window.handleSort = function(val) {
   state.sort = val;
-  state.popularOnly = val === "popular";
-  updateSpecialFilterButtons();
+  if (val === "popular") {
+    state.viewMode = "popular";
+    updateViewChipStyles("popular");
+  } else if (state.viewMode === "popular") {
+    state.viewMode = "all";
+    updateViewChipStyles("all");
+  }
   updateCatalogHeading();
   renderProducts();
-}
+};
 
-function setBudgetFilter(max, btnEl) {
+window.setBudgetFilter = function(max, btnEl) {
   state.maxBudget = max;
   document.querySelectorAll(".budget-chip").forEach(btn => {
     btn.className = "budget-chip shrink-0 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#F6F1EE] dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-[#E7DDD7] dark:border-slate-700 hover:border-slate-400 transition cursor-pointer";
@@ -1089,9 +1081,9 @@ function setBudgetFilter(max, btnEl) {
   document.getElementById("budgetLabel").textContent = max === 0 ? "Todos los precios" : `Hasta ${formatGs(max)}`;
   updateFiltersBadge();
   renderProducts();
-}
+};
 
-function setCategoryFilter(catId, btnEl) {
+window.setCategoryFilter = function(catId, btnEl) {
   state.categoryId = catId;
   document.querySelectorAll(".cat-chip").forEach(btn => {
     btn.className = "cat-chip shrink-0 px-3.5 py-2 rounded-2xl text-xs font-semibold bg-[#F6F1EE] dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-[#E7DDD7] dark:border-slate-700 hover:border-slate-400 flex items-center gap-1.5 transition cursor-pointer";
@@ -1102,13 +1094,11 @@ function setCategoryFilter(catId, btnEl) {
   updateFiltersBadge();
   updateCatalogHeading();
   renderProducts();
-}
+};
 
-function resetAllFilters() {
+window.resetAllFilters = function() {
   state.search = "";
-  state.kind = "all";
-  state.offersOnly = false;
-  state.popularOnly = false;
+  state.viewMode = "all";
   state.categoryId = "";
   state.maxBudget = 0;
   state.cities = [];
@@ -1117,8 +1107,7 @@ function resetAllFilters() {
   state.giftContext = null;
 
   document.getElementById("searchInput").value = "";
-  updateKindChipStyles("all");
-  updateSpecialFilterButtons();
+  updateViewChipStyles("all");
   updateFiltersBadge();
   renderSellers("");
   renderCities();
@@ -1138,9 +1127,9 @@ function resetAllFilters() {
   updateCatalogHeading();
   renderCategories();
   renderProducts();
-}
+};
 
-// ---------- Selector con calendario real y horarios para Servicios dentro del modal ----------
+// ---------- Selector con calendario real y horarios para Servicios ----------
 function getServicePickerElement() {
   let box = document.getElementById("serviceScheduleBox");
   if (box) return box;
@@ -1234,7 +1223,7 @@ function configureServiceUi(product) {
   }
 }
 
-// ---------- Selector rápido de cantidades para Gastronomía dentro del modal ----------
+// ---------- Selector rápido de cantidades para Gastronomía ----------
 function getFoodPickerElement() {
   let box = document.getElementById("foodOrderBox");
   if (box) return box;
@@ -1337,7 +1326,7 @@ function configureFoodUi(product) {
   }
 }
 
-function openProductModal(id, initialImageId = null) {
+window.openProductModal = function(id, initialImageId = null) {
   const p = (appData.products || []).find(item => item.id === id);
   if (!p) return;
 
@@ -1409,7 +1398,7 @@ function openProductModal(id, initialImageId = null) {
   if (window.lucide && typeof lucide.createIcons === 'function') {
     lucide.createIcons();
   }
-}
+};
 
 function updateModalImageDisplay() {
   const imgEl = document.getElementById("modalImg");
@@ -1485,12 +1474,12 @@ function updateModalWhatsappButton() {
     buildWhatsAppUrl(currentProduct, effectivePrice, pendingRef);
 }
 
-function closeProductModal() {
+window.closeProductModal = function() {
   document.getElementById("productModal").classList.add("hidden");
   document.body.style.overflow = "";
-}
+};
 
-// ---------- Asistente Regalito (Hub + Asistente de Regalos) ----------
+// ---------- Asistente Regalito ----------
 let wizardData = {
   recipientTagId: null,
   recipientLabel: "",
@@ -1613,7 +1602,7 @@ function renderWizardTagOptions() {
   }
 }
 
-function openGiftAssistant() {
+window.openGiftAssistant = function() {
   wizardData = {
     recipientTagId: null,
     recipientLabel: "",
@@ -1630,30 +1619,23 @@ function openGiftAssistant() {
   if (window.lucide && typeof lucide.createIcons === 'function') {
     lucide.createIcons();
   }
-}
+};
 
-function closeGiftAssistant() {
+window.closeGiftAssistant = function() {
   document.getElementById("giftModal").classList.add("hidden");
   document.body.style.overflow = "";
-}
+};
 
-function regalitoQuickAction(action) {
+window.regalitoQuickAction = function(action) {
   closeGiftAssistant();
-  if (action === "offers") {
-    state.offersOnly = true;
-    updateSpecialFilterButtons();
-    updateCatalogHeading();
-    renderProducts();
-  } else {
-    setKindFilter(action);
-  }
+  setCatalogView(action);
   const catalogEl = document.getElementById("catalogTitle");
   if (catalogEl) {
     catalogEl.scrollIntoView({ behavior: "smooth", block: "start" });
   }
-}
+};
 
-function goToWizardStep(step) {
+window.goToWizardStep = function(step) {
   const step0 = document.getElementById("wizardStep0");
   if (step0) step0.classList.toggle("hidden", step !== 0);
   document.getElementById("wizardStep1").classList.toggle("hidden", step !== 1);
@@ -1674,39 +1656,37 @@ function goToWizardStep(step) {
   if (window.lucide && typeof lucide.createIcons === 'function') {
     lucide.createIcons();
   }
-}
+};
 
-function selectRecipientTag(tagId, label) {
+window.selectRecipientTag = function(tagId, label) {
   wizardData.recipientTagId = tagId;
   wizardData.recipientLabel = label || "";
   goToWizardStep(2);
-}
+};
 
-function selectOccasionTag(tagId, label) {
+window.selectOccasionTag = function(tagId, label) {
   wizardData.occasionTagId = tagId;
   wizardData.occasionLabel = label || "";
   goToWizardStep(3);
-}
+};
 
-function selectAgeTag(tagId, label) {
+window.selectAgeTag = function(tagId, label) {
   wizardData.ageTagId = tagId;
   wizardData.ageLabel = label || "";
   goToWizardStep(4);
-}
+};
 
-function finishGiftAssistant(budget) {
+window.finishGiftAssistant = function(budget) {
   wizardData.budget = Number(budget) || 0;
   closeGiftAssistant();
 
-  state.kind = "product";
-  state.offersOnly = false;
+  state.viewMode = "product";
   state.search = "";
   state.categoryId = "";
   state.maxBudget = wizardData.budget;
   state.giftContext = { ...wizardData };
 
-  updateKindChipStyles("product");
-  updateSpecialFilterButtons();
+  updateViewChipStyles("product");
   updateFiltersBadge();
   renderCategories();
 
@@ -1725,7 +1705,7 @@ function finishGiftAssistant(budget) {
   document.getElementById("catalogTitle").textContent = "🎁 Ideas recomendadas";
 
   renderProducts();
-}
+};
 
 // ---------- Único Regalito Bot flotante ----------
 let bubbleTimer = null;
