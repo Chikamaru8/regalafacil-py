@@ -4,21 +4,68 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Portal de Vendedores — RegaláFácil PY</title>
+  <script>
+    (function () {
+      try {
+        const saved = localStorage.getItem('rf_theme');
+        const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        if (saved === 'dark' || (!saved && prefersDark)) {
+          document.documentElement.classList.add('dark');
+        }
+      } catch (e) {}
+    })();
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/admin.css" />
   <style>
-    /* Botones rápidos por rubro y filtro de publicaciones */
+    /* Botones rápidos por rubro, filtro de publicaciones y carpetas */
     .head-actions-row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
     .btn-service{background:#0284c7;color:#fff;border:none}
     .btn-service:hover{background:#0369a1}
     .btn-food{background:#d97706;color:#fff;border:none}
     .btn-food:hover{background:#b45309}
-    .type-filter-bar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+    .type-filter-bar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
     .type-filter-btn{border:1px solid #cbd5e1;background:#fff;color:#475569;padding:6px 12px;border-radius:999px;font-size:12.5px;font-weight:700;cursor:pointer;transition:all .15s}
     .type-filter-btn:hover{border-color:#94a3b8;color:#0f172a}
     .type-filter-btn.active{background:#0f172a;color:#fff;border-color:#0f172a}
+
+    /* Barra de carpetas */
+    .folder-filter-bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:12px;padding:8px 10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:14px}
+    .folder-filter-bar[hidden]{display:none}
+    .folder-bar-label{font-size:11px;font-weight:800;color:#64748b;text-transform:uppercase;letter-spacing:.04em;margin-right:2px}
+    .folder-chip{border:1px solid #cbd5e1;background:#fff;color:#334155;padding:5px 11px;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:5px;transition:all .15s}
+    .folder-chip:hover{border-color:#e11d48;color:#be123c}
+    .folder-chip.active{background:#e11d48;color:#fff;border-color:#e11d48}
+    .folder-chip-count{font-size:10.5px;opacity:.85;font-weight:800}
+
+    /* Vista en cuadrícula horizontal compacta para publicaciones */
+    #productsList.grid-mode{display:grid;grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:12px;align-items:stretch}
+    #productsList.grid-mode .card{display:flex;flex-direction:column;padding:0;overflow:hidden;border-radius:16px;gap:0;position:relative;transition:transform .15s,box-shadow .15s}
+    #productsList.grid-mode .card:hover{transform:translateY(-2px);box-shadow:0 8px 20px rgba(15,23,42,.08)}
+    #productsList.grid-mode .card-thumb-wrap{position:relative;width:100%;aspect-ratio:4/3;background:#f1f5f9;overflow:hidden;flex-shrink:0}
+    #productsList.grid-mode .card-thumb{width:100%;height:100%;object-fit:cover;border-radius:0;display:block}
+    #productsList.grid-mode .card-thumb-placeholder{width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:28px}
+    #productsList.grid-mode .grid-type-badge{position:absolute;top:8px;left:8px;font-size:10.5px;font-weight:800;padding:3px 8px;border-radius:999px;box-shadow:0 2px 6px rgba(0,0,0,.15)}
+    #productsList.grid-mode .grid-status-dot{position:absolute;top:8px;right:8px;font-size:10px;font-weight:800;padding:3px 7px;border-radius:999px}
+    #productsList.grid-mode .card-body{padding:11px 12px 10px;display:flex;flex-direction:column;gap:5px;flex:1}
+    #productsList.grid-mode .card-title{font-size:13.5px;line-height:1.3;margin:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+    #productsList.grid-mode .card-meta-row{display:flex;gap:4px;flex-wrap:wrap;align-items:center}
+    #productsList.grid-mode .card-desc{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:11.5px;margin:0}
+    #productsList.grid-mode .card-actions{padding:0 12px 12px;margin-top:auto;display:flex;gap:6px}
+    #productsList.grid-mode .card-actions .btn{width:100%;justify-content:center}
+    #productsList.grid-mode .empty-onboarding{grid-column:1 / -1}
+    @media (max-width:520px){
+      #productsList.grid-mode{grid-template-columns:repeat(2,1fr);gap:9px}
+      #productsList.grid-mode .card-body{padding:9px}
+      #productsList.grid-mode .card-actions{padding:0 9px 9px}
+      #productsList.grid-mode .card-title{font-size:12.5px}
+    }
+
+    /* Botón de modo oscuro en la barra superior */
+    .theme-btn{border:1px solid #cbd5e1;background:#fff;color:#0f172a;border-radius:10px;padding:6px 9px;font-size:14px;line-height:1;cursor:pointer;transition:all .15s}
+    .theme-btn:hover{border-color:#94a3b8}
 
     /* Selector visual de días y horarios para Servicios */
     #productModal .days-picker{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
@@ -222,6 +269,62 @@
     .leads-controls input{flex:1;min-width:190px}
     .ok-text{color:#15803d;font-size:13px;font-weight:600;margin:6px 0 0}
     .pending-card{border:1px solid #f59e0b;background:#fffbeb;border-radius:12px;padding:12px;margin-bottom:10px}
+
+    /* ---------- MODO OSCURO PARA EL PANEL DE VENDEDORES ---------- */
+    html.dark body{background:#0b1120;color:#e2e8f0}
+    html.dark .topbar,
+    html.dark .bottom-nav{background:#0f172a;border-color:#1e293b;color:#f8fafc}
+    html.dark .card,
+    html.dark .settings-card,
+    html.dark .metric-card,
+    html.dark .empty-onboarding,
+    html.dark .folder-filter-bar{background:#0f172a !important;border-color:#1e293b !important;color:#e2e8f0}
+    html.dark .card-title,
+    html.dark .metric-val,
+    html.dark .empty-onboarding h3,
+    html.dark h2,
+    html.dark h3{color:#f8fafc}
+    html.dark .muted,
+    html.dark .metric-label,
+    html.dark .metric-sub,
+    html.dark .folder-bar-label{color:#94a3b8}
+    html.dark input,
+    html.dark select,
+    html.dark textarea{background:#1e293b !important;border-color:#334155 !important;color:#f8fafc !important}
+    html.dark .btn-ghost,
+    html.dark .theme-btn,
+    html.dark .type-filter-btn,
+    html.dark .folder-chip{background:#1e293b !important;border-color:#334155 !important;color:#e2e8f0 !important}
+    html.dark .type-filter-btn.active{background:#f8fafc !important;color:#0f172a !important;border-color:#f8fafc !important}
+    html.dark .folder-chip.active{background:#e11d48 !important;color:#fff !important;border-color:#e11d48 !important}
+    html.dark #productsList.grid-mode .card-thumb-wrap{background:#1e293b}
+    html.dark #productModal.sheet,
+    html.dark #sellerModal.sheet,
+    html.dark #paymentModal.sheet{background:#0f172a;border-color:#334155;color:#f8fafc}
+    html.dark #productModal .modal-shell{background:#0b1120}
+    html.dark #productModal .sheet-head,
+    html.dark #productModal .form-block,
+    html.dark #productModal details.opt-accordion{background:#0f172a;border-color:#1e293b;color:#f8fafc}
+    html.dark #productModal .mode-switch{background:#1e293b}
+    html.dark #productModal .mode-btn{color:#cbd5e1}
+    html.dark #productModal .mode-btn.active{background:#0f172a;color:#fb7185}
+    html.dark #productModal .photo-drop,
+    html.dark #productModal .tag-group-box{background:#1e293b;border-color:#334155}
+    html.dark #productModal .photo-drop-title,
+    html.dark #productModal details.opt-accordion > summary{color:#f8fafc}
+    html.dark #productModal label.chip-check{background:#0f172a;border-color:#334155;color:#e2e8f0}
+    html.dark #productModal label.chip-check:has(input:checked){background:rgba(225,29,72,.2);border-color:#f43f5e;color:#fda4af}
+    html.dark #productModal .service-box{background:#0c2238;border-color:#1e4e79}
+    html.dark #productModal .day-pill{background:#0f172a;border-color:#1e4e79;color:#7dd3fc}
+    html.dark #productModal .day-pill.active{background:#0284c7;color:#fff;border-color:#0284c7}
+    html.dark #productModal .schedule-preview{background:#0f172a;border-color:#1e4e79;color:#7dd3fc}
+    html.dark #loginView.login-wrap{background:radial-gradient(circle at top right,#3b0a1b 0%,#0b1120 48%,#0b1120 100%)}
+    html.dark #loginView .login-card{background:#0f172a;border-color:#1e293b;color:#f8fafc}
+    html.dark #loginView .login-card h1,
+    html.dark #loginView .field span{color:#f8fafc}
+    html.dark .auth-register-box{background:#1e293b;border-color:#334155}
+    html.dark .auth-register-label,
+    html.dark .auth-link-btn{color:#cbd5e1}
   </style>
 </head>
 <body>
@@ -234,12 +337,12 @@
             <div class="auth-brand-icon">🎁</div>
             <div class="auth-brand-name">RegaláFácil <span>PY</span></div>
           </div>
-          <span class="auth-hero-pill">Espacio para tiendas y emprendedores</span>
-          <h2>Publicá tus productos y recibí pedidos directo en tu WhatsApp</h2>
+          <span class="auth-hero-pill">Espacio para tiendas, servicios y gastronomía</span>
+          <h2>Publicá tus productos, servicios o menú y recibí pedidos directo en tu WhatsApp</h2>
           <p>Sumá tu catálogo en minutos, compartí tu enlace propio y vendé sin intermediarios ni comisiones por venta.</p>
           <ul class="auth-perks">
-            <li><span class="auth-perk-dot">✓</span><span>Los compradores te escriben directo a tu WhatsApp con el producto ya elegido.</span></li>
-            <li><span class="auth-perk-dot">✓</span><span>Cargá tus artículos en segundos desde el celular o la PC.</span></li>
+            <li><span class="auth-perk-dot">✓</span><span>Los clientes te escriben directo a tu WhatsApp con el pedido o fecha/horario ya elegido.</span></li>
+            <li><span class="auth-perk-dot">✓</span><span>Cargá tus publicaciones en segundos desde el celular o la PC.</span></li>
             <li><span class="auth-perk-dot">✓</span><span>Tenés tu propio enlace de tienda listo para compartir en estados e Instagram.</span></li>
           </ul>
         </div>
@@ -249,7 +352,7 @@
       <div class="login-card">
         <div class="brand-badge">Portal de Vendedores</div>
         <h1>Ingresá a tu tienda</h1>
-        <p class="muted">Administrá tus productos, ofertas y consultas de clientes.</p>
+        <p class="muted">Administrá tus publicaciones, ofertas y consultas de clientes.</p>
 
         <!-- 1. INICIAR SESIÓN -->
         <form id="loginForm" class="stack">
@@ -278,11 +381,11 @@
         <!-- 2. CREAR CUENTA DE VENDEDOR (ACCESO INMEDIATO) -->
         <form id="registerForm" class="stack" hidden>
           <div style="background:#fff1f2;border:1px solid #fecdd3;border-radius:14px;padding:10px 12px;font-size:12.5px;color:#881337;line-height:1.45;">
-            🎁 <strong>60 días gratis</strong> para cargar productos sin límite. Después, solo <strong>Gs. 30.000/mes</strong> sin comisiones por venta.
+            🎁 <strong>60 días gratis</strong> para cargar publicaciones sin límite. Después, solo <strong>Gs. 30.000/mes</strong> sin comisiones por venta.
           </div>
 
           <label class="field">
-            <span>Tu nombre o nombre de tu tienda *</span>
+            <span>Tu nombre o nombre de tu local *</span>
             <input type="text" id="regName" required placeholder="Ej: Novedades del Sur" />
           </label>
           <label class="field">
@@ -314,7 +417,7 @@
 
         <!-- 3. RECUPERAR CONTRASEÑA (CORREO + WHATSAPP) -->
         <form id="forgotForm" class="stack" hidden>
-          <p class="muted" style="margin:0;">Verificá tu correo y tu WhatsApp registrados para definir una nueva contraseña al instante.</p>
+          <p class="muted" style="margin:0;">Verificá tu correo y tu WhatsApp registrados para definir una nueva contraseña al instante (sin esperas).</p>
           <label class="field">
             <span>Correo electrónico registrado *</span>
             <input type="email" id="forgotEmail" required placeholder="tu-correo@ejemplo.com" />
@@ -330,7 +433,7 @@
               <button type="button" class="pass-toggle" data-toggle-pass="forgotPassword" aria-label="Mostrar contraseña" title="Mostrar u ocultar contraseña">👁️</button>
             </div>
           </label>
-          <button type="submit" class="btn btn-primary" id="forgotBtn">Cambiar contraseña</button>
+          <button type="submit" class="btn btn-primary" id="forgotBtn">Cambiar contraseña ahora</button>
           <p id="forgotMsg" class="ok-text" hidden></p>
           <p id="forgotError" class="error-text" hidden></p>
           <div class="auth-back-row">
@@ -349,6 +452,7 @@
         <span id="roleBadge" class="badge-env">Admin</span>
       </div>
       <div class="topbar-actions">
+        <button type="button" id="adminThemeToggle" class="theme-btn" title="Cambiar modo claro u oscuro" aria-label="Cambiar modo claro u oscuro">🌙</button>
         <a href="/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">Ver catálogo</a>
         <button type="button" id="logoutBtn" class="btn btn-ghost btn-sm">Salir</button>
       </div>
@@ -372,15 +476,19 @@
           <button type="button" class="type-filter-btn" data-type-filter="food">🍔 Gastronomía</button>
         </div>
 
-        <div class="admin-controls" style="margin-bottom: 16px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-          <input type="text" id="searchInput" placeholder="🔍 Buscar publicación por nombre..." style="flex: 1; min-width: 220px; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px; background: #fff;" />
-          <div style="display: flex; gap: 6px;">
+        <!-- Barra dinámica de carpetas / colecciones del vendedor -->
+        <div id="adminFolderBar" class="folder-filter-bar" hidden></div>
+
+        <div class="admin-controls" style="margin-bottom: 14px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+          <input type="text" id="searchInput" placeholder="🔍 Buscar publicación por nombre o carpeta..." style="flex: 1; min-width: 200px; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px; background: #fff;" />
+          <div style="display: flex; gap: 6px; flex-wrap: wrap;">
             <button type="button" id="sortByName" class="btn btn-ghost btn-sm" style="cursor: pointer; background: #f8fafc; border: 1px solid #cbd5e1;">🔤 Nombre</button>
             <button type="button" id="sortByPrice" class="btn btn-ghost btn-sm" style="cursor: pointer; background: #f8fafc; border: 1px solid #cbd5e1;">💲 Precio</button>
+            <button type="button" id="toggleViewModeBtn" class="btn btn-ghost btn-sm" style="cursor: pointer; background: #f8fafc; border: 1px solid #cbd5e1;" title="Cambiar entre cuadrícula y lista">☰ Lista</button>
           </div>
         </div>
 
-        <div id="productsList" class="cards-list"></div>
+        <div id="productsList" class="cards-list grid-mode"></div>
       </section>
 
       <section id="tab-leads" class="tab-panel">
@@ -545,7 +653,7 @@
           <div class="field" style="background:#f8fafc; padding:12px; border-radius:12px; border:1px solid #e2e8f0;">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
               <div>
-                <span style="font-weight:700; font-size:13px; color:#0f172a;">Galería adicional (hasta 7 fotos extra)</span>
+                <span style="font-weight:700; font-size:13px;">Galería adicional (hasta 7 fotos extra)</span>
                 <small class="muted" style="display:block;font-size:11.5px;">Podés subir varios ángulos y arrastrarlas para cambiar el orden.</small>
               </div>
               <label class="btn btn-ghost btn-sm" style="cursor:pointer; margin:0; background:#fff; border:1px solid #cbd5e1;">
@@ -560,7 +668,7 @@
           <div class="field" id="variantsContainerSection" style="background:#f8fafc; padding:12px; border-radius:12px; border:1px solid #e2e8f0;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
               <div>
-                <span style="font-weight:700; font-size:13px; color:#0f172a;">Variantes de color / modelo (Opcional)</span>
+                <span style="font-weight:700; font-size:13px;">Variantes de color / modelo (Opcional)</span>
                 <small class="muted" style="display:block;font-size:11.5px;">Ej: Negro, Rosa, Azul (podés vincular cada color con su foto).</small>
               </div>
               <button type="button" id="addVariantBtn" class="btn btn-ghost btn-sm" style="background:#fff;border:1px solid #cbd5e1;">+ Agregar color</button>
@@ -598,6 +706,13 @@
               <select id="prodCategory"></select>
             </label>
           </div>
+
+          <!-- Carpeta / Colección para organizar el panel del vendedor -->
+          <label class="field">
+            <span>📁 Carpeta / Colección (opcional · para ordenar tu panel)</span>
+            <input type="text" id="prodFolder" list="prodFolderOptions" maxlength="50" placeholder="Ej: Perfumes, Ofertas, Combos, Verano..." />
+            <datalist id="prodFolderOptions"></datalist>
+          </label>
 
           <!-- Bloque exclusivo de Servicios: sin escritura libre de horario -->
           <div id="serviceFieldsBox" class="service-box" hidden>
@@ -863,7 +978,7 @@
     </form>
   </dialog>
 
-  <script type="module" src="/admin.js?v=4"></script>
+  <script type="module" src="/admin.js?v=5"></script>
   <script type="module" src="/admin-sellers.js?v=2"></script>
 </body>
 </html>

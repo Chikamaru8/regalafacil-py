@@ -31,6 +31,35 @@ function waLink(phone) {
   return `https://wa.me/${d}`;
 }
 
+/* ---------- Modo Oscuro automático y manual (sincronizado con la tienda) ---------- */
+function syncAdminThemeButton() {
+  const btn = $('#adminThemeToggle');
+  if (!btn) return;
+  const isDark = document.documentElement.classList.contains('dark');
+  btn.textContent = isDark ? '☀️' : '🌙';
+  btn.title = isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro';
+}
+
+$('#adminThemeToggle')?.addEventListener('click', () => {
+  const isDark = document.documentElement.classList.toggle('dark');
+  try {
+    localStorage.setItem('rf_theme', isDark ? 'dark' : 'light');
+  } catch {}
+  syncAdminThemeButton();
+});
+
+if (window.matchMedia) {
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
+    try {
+      if (!localStorage.getItem('rf_theme')) {
+        document.documentElement.classList.toggle('dark', e.matches);
+        syncAdminThemeButton();
+      }
+    } catch {}
+  });
+}
+syncAdminThemeButton();
+
 async function api(path, opts = {}) {
   const res = await fetch(path, {
     credentials: 'same-origin',
@@ -152,11 +181,11 @@ function downloadSellerPromoImage(sellerName, shareUrl) {
 
   ctx.fillStyle = '#fda4af';
   ctx.font = 'bold 42px sans-serif';
-  ctx.fillText('¡Mis productos ya están online!', 540, 460);
+  ctx.fillText('¡Mi catálogo ya está online!', 540, 460);
 
   ctx.fillStyle = '#e2e8f0';
   ctx.font = '34px sans-serif';
-  ctx.fillText('Mirá el catálogo completo y hacé', 540, 560);
+  ctx.fillText('Mirá todo lo disponible y hacé', 540, 560);
   ctx.fillText('tu pedido directo por WhatsApp', 540, 610);
 
   ctx.fillStyle = '#ffffff';
@@ -191,7 +220,7 @@ function renderSellerShareBanner() {
     ? `${window.location.origin}/?v=${encodeURIComponent(slug)}`
     : `${window.location.origin}/`;
 
-  const promoText = `🎁 ¡Mis productos de *${sellerName}* ahora están en *RegaláFácil PY*!\nMirá mi catálogo y hacé tu pedido directo por WhatsApp aquí 👇\n${shareUrl}`;
+  const promoText = `🎁 ¡Las publicaciones de *${sellerName}* ahora están en *RegaláFácil PY*!\nMirá mi catálogo y hacé tu pedido directo por WhatsApp aquí 👇\n${shareUrl}`;
 
   let box = $('#sellerShareBanner');
   if (!box) {
@@ -208,7 +237,7 @@ function renderSellerShareBanner() {
 
   box.innerHTML = `
     <div>
-      <strong style="font-size:13px;color:#0f172a;">🔗 Tu enlace directo de ventas</strong>
+      <strong style="font-size:13px;">🔗 Tu enlace directo de ventas</strong>
       <div class="muted" style="font-size:12px;margin-top:2px;">Copiá y pegalo en tu estado de WhatsApp o perfil de Instagram.</div>
       <div class="muted" style="font-size:11.5px;word-break:break-all;margin-top:4px;color:#e11d48;font-weight:600;">${escapeHtml(shareUrl)}</div>
     </div>
@@ -307,7 +336,7 @@ function renderSellerPlanBanner() {
   box.style.borderColor = border;
   box.innerHTML = `
     <div>
-      <strong style="font-size:13px;color:#0f172a;">${escapeHtml(title)}</strong>
+      <strong style="font-size:13px;">${escapeHtml(title)}</strong>
       <div class="muted" style="font-size:12px;margin-top:4px;">${escapeHtml(subtitle)}</div>
     </div>
     <div>
@@ -505,11 +534,17 @@ async function handleSellerApproval(sellerId, approvalStatus, active) {
   }
 }
 
-/* ---------- Publicaciones, filtro por tipo, buscador y orden ---------- */
+/* ---------- Publicaciones: cuadrícula/lista, filtro por tipo, carpetas, buscador y orden ---------- */
 let adminProducts = [];
 let adminTerm = '';
 let adminTypeFilter = 'all';
+let adminFolderFilter = 'all';
 let adminSort = { key: null, asc: true };
+let adminViewMode = 'grid';
+try {
+  const savedView = localStorage.getItem('rf_admin_view');
+  if (savedView === 'list' || savedView === 'grid') adminViewMode = savedView;
+} catch {}
 
 function getNormalizedItemType(p) {
   const raw = String(p?.attributes?.item_type || 'product').toLowerCase().trim();
@@ -518,20 +553,99 @@ function getNormalizedItemType(p) {
   return 'product';
 }
 
-function visibleProducts() {
+function getNormalizedFolder(p) {
+  return String(p?.attributes?.folder || '').trim();
+}
+
+function getOwnProductsBase() {
   let list = [...adminProducts];
   if (isSellerSession()) {
     const myId = Number(state.data?.session?.sellerId);
-    list = list.filter((p) => {
-      const pSeller = Number(p.seller_id || p.attributes?.seller_id || 0);
-      return pSeller === myId;
-    });
+    list = list.filter((p) => Number(p.seller_id || p.attributes?.seller_id || 0) === myId);
   }
   if (adminTypeFilter !== 'all') {
     list = list.filter((p) => getNormalizedItemType(p) === adminTypeFilter);
   }
+  return list;
+}
+
+function renderAdminFolderBar() {
+  const bar = $('#adminFolderBar');
+  if (!bar) return;
+
+  const base = getOwnProductsBase();
+  const folderCounts = new Map();
+  let withoutFolder = 0;
+
+  for (const p of base) {
+    const f = getNormalizedFolder(p);
+    if (f) {
+      const key = f.toLowerCase();
+      if (!folderCounts.has(key)) folderCounts.set(key, { name: f, count: 0 });
+      folderCounts.get(key).count++;
+    } else {
+      withoutFolder++;
+    }
+  }
+
+  if (folderCounts.size === 0) {
+    bar.hidden = true;
+    bar.innerHTML = '';
+    adminFolderFilter = 'all';
+    return;
+  }
+
+  const folders = Array.from(folderCounts.values()).sort((a, b) => a.name.localeCompare(b.name, 'es'));
+  if (
+    adminFolderFilter !== 'all' &&
+    adminFolderFilter !== '__none__' &&
+    !folderCounts.has(adminFolderFilter.toLowerCase())
+  ) {
+    adminFolderFilter = 'all';
+  }
+
+  bar.hidden = false;
+  bar.innerHTML = `
+    <span class="folder-bar-label">📁 Carpetas:</span>
+    <button type="button" class="folder-chip ${adminFolderFilter === 'all' ? 'active' : ''}" data-folder-filter="all">
+      Todas <span class="folder-chip-count">(${base.length})</span>
+    </button>
+    ${folders.map((f) => `
+      <button type="button" class="folder-chip ${adminFolderFilter.toLowerCase() === f.name.toLowerCase() ? 'active' : ''}" data-folder-filter="${escapeHtml(f.name)}">
+        📂 ${escapeHtml(f.name)} <span class="folder-chip-count">(${f.count})</span>
+      </button>
+    `).join('')}
+    ${withoutFolder > 0 ? `
+      <button type="button" class="folder-chip ${adminFolderFilter === '__none__' ? 'active' : ''}" data-folder-filter="__none__">
+        Sin carpeta <span class="folder-chip-count">(${withoutFolder})</span>
+      </button>
+    ` : ''}
+  `;
+
+  bar.querySelectorAll('[data-folder-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      adminFolderFilter = btn.dataset.folderFilter || 'all';
+      renderAdminFolderBar();
+      renderProducts(visibleProducts());
+    });
+  });
+}
+
+function visibleProducts() {
+  let list = getOwnProductsBase();
+
+  if (adminFolderFilter === '__none__') {
+    list = list.filter((p) => !getNormalizedFolder(p));
+  } else if (adminFolderFilter !== 'all') {
+    const target = adminFolderFilter.toLowerCase();
+    list = list.filter((p) => getNormalizedFolder(p).toLowerCase() === target);
+  }
+
   if (adminTerm) {
-    list = list.filter((p) => String(p.name || '').toLowerCase().includes(adminTerm));
+    list = list.filter((p) => {
+      const hay = `${p.name || ''} ${getNormalizedFolder(p)} ${p.attributes?.short_detail || ''}`.toLowerCase();
+      return hay.includes(adminTerm);
+    });
   }
   if (adminSort.key === 'name') {
     list.sort((a, b) => (adminSort.asc ? 1 : -1) * String(a.name).localeCompare(String(b.name), 'es'));
@@ -541,10 +655,23 @@ function visibleProducts() {
   return list;
 }
 
+function syncViewModeUi() {
+  const list = $('#productsList');
+  const btn = $('#toggleViewModeBtn');
+  const isGrid = adminViewMode === 'grid';
+  if (list) list.classList.toggle('grid-mode', isGrid);
+  if (btn) {
+    btn.textContent = isGrid ? '☰ Lista' : '⊞ Cuadrícula';
+    btn.title = isGrid ? 'Cambiar a vista de lista' : 'Cambiar a vista de cuadrícula';
+  }
+}
+
 function renderProducts(products = []) {
   const list = $('#productsList');
+  syncViewModeUi();
+
   if (!products.length) {
-    if (!adminTerm && adminTypeFilter === 'all') {
+    if (!adminTerm && adminTypeFilter === 'all' && adminFolderFilter === 'all') {
       list.innerHTML = `
         <div class="empty-onboarding">
           <div class="empty-onboarding-icon">🚀</div>
@@ -561,12 +688,13 @@ function renderProducts(products = []) {
       $('#emptyAddServiceBtn')?.addEventListener('click', () => openProductModal(null, 'service'));
       $('#emptyAddFoodBtn')?.addEventListener('click', () => openProductModal(null, 'food'));
     } else {
-      list.innerHTML = '<p class="muted">No se encontraron publicaciones con ese filtro.</p>';
+      list.innerHTML = '<p class="muted" style="grid-column:1/-1;">No se encontraron publicaciones con ese filtro.</p>';
     }
     return;
   }
 
   const sellers = state.data?.sellers || [];
+  const isGrid = adminViewMode === 'grid';
 
   list.innerHTML = products.map((p) => {
     const firstImgId = p.image_ids?.[0];
@@ -576,15 +704,53 @@ function renderProducts(products = []) {
     const cityLabel = p.attributes?.city ? String(p.attributes.city).trim() : '';
     const neighborhoodLabel = p.attributes?.neighborhood ? String(p.attributes.neighborhood).trim() : '';
     const hoursLabel = p.attributes?.service_hours ? String(p.attributes.service_hours).trim() : '';
+    const folderLabel = getNormalizedFolder(p);
     const itemType = getNormalizedItemType(p);
-    const typePill = itemType === 'service'
-      ? '<span class="pill" style="background:#e0f2fe;color:#0369a1;">🔧 Servicio</span>'
+
+    const typeMeta = itemType === 'service'
+      ? { label: '🔧 Servicio', bg: '#e0f2fe', color: '#0369a1' }
       : (itemType === 'food'
-          ? '<span class="pill" style="background:#fef3c7;color:#b45309;">🍔 Gastronomía</span>'
-          : '<span class="pill" style="background:#ffe4e6;color:#be123c;">🎁 Producto</span>');
+          ? { label: '🍔 Gastronomía', bg: '#fef3c7', color: '#b45309' }
+          : { label: '🎁 Producto', bg: '#ffe4e6', color: '#be123c' });
+
     const shortDetail = p.attributes?.short_detail ? String(p.attributes.short_detail).trim() : '';
     const sellerId = p.seller_id || p.attributes?.seller_id ? Number(p.seller_id || p.attributes.seller_id) : null;
     const sellerObj = sellerId ? sellers.find((s) => Number(s.id) === sellerId) : null;
+
+    if (isGrid) {
+      return `
+        <article class="card">
+          <div class="card-thumb-wrap">
+            ${imgSrc
+              ? `<img src="${imgSrc}" alt="${escapeHtml(p.name)}" class="card-thumb" loading="lazy" />`
+              : `<div class="card-thumb-placeholder">📷</div>`}
+            <span class="grid-type-badge" style="background:${typeMeta.bg};color:${typeMeta.color};">${typeMeta.label}</span>
+            <span class="grid-status-dot ${isActive ? 'pill-ok' : 'pill-warn'}">${isActive ? 'Activo' : 'Pausado'}</span>
+          </div>
+          <div class="card-body">
+            <h3 class="card-title">${escapeHtml(p.name)}</h3>
+            <div class="price-row">
+              ${active
+                ? `<span class="price-offer">${fmtGs(p.offer_price_gs)}</span>
+                   <span class="price-strike">${fmtGs(p.price_gs)}</span>`
+                : `<span class="price-main">${Number(p.price_gs) > 0 ? fmtGs(p.price_gs) : 'A consultar'}</span>`}
+            </div>
+            <div class="card-meta-row">
+              ${folderLabel ? `<span class="pill" style="background:#f1f5f9;color:#334155;">📂 ${escapeHtml(folderLabel)}</span>` : ''}
+              ${!isSellerSession() && sellerObj ? `<span class="pill">👤 ${escapeHtml(sellerObj.name)}</span>` : ''}
+              ${cityLabel ? `<span class="pill">${escapeHtml(cityLabel)}</span>` : ''}
+            </div>
+            ${hoursLabel ? `<p class="muted card-desc" style="font-weight:600;">⏰ ${escapeHtml(hoursLabel)}</p>` : ''}
+            ${shortDetail ? `<p class="muted card-desc">✦ ${escapeHtml(shortDetail)}</p>` : ''}
+          </div>
+          <div class="card-actions">
+            <button type="button" class="btn btn-ghost btn-sm" data-edit-id="${p.id}">✏️ Editar</button>
+          </div>
+        </article>
+      `;
+    }
+
+    const typePill = `<span class="pill" style="background:${typeMeta.bg};color:${typeMeta.color};">${typeMeta.label}</span>`;
     return `
       <article class="card">
         ${imgSrc
@@ -595,6 +761,7 @@ function renderProducts(products = []) {
             <h3 class="card-title">${escapeHtml(p.name)}</h3>
             <span class="pill ${isActive ? 'pill-ok' : 'pill-warn'}">${isActive ? 'Disponible' : 'Agotado'}</span>
             ${typePill}
+            ${folderLabel ? `<span class="pill" style="background:#f1f5f9;color:#334155;">📂 ${escapeHtml(folderLabel)}</span>` : ''}
             ${sellerObj ? `<span class="pill">👤 ${escapeHtml(sellerObj.name)}</span>` : ''}
             ${cityLabel ? `<span class="pill">${escapeHtml(cityLabel)}${neighborhoodLabel ? ' · ' + escapeHtml(neighborhoodLabel) : ''}</span>` : (neighborhoodLabel ? `<span class="pill">${escapeHtml(neighborhoodLabel)}</span>` : '')}
             ${offerExpired(p) ? '<span class="pill pill-warn">Oferta vencida</span>' : ''}
@@ -631,6 +798,7 @@ function setupAdminSearchAndSort(products) {
   const searchInput = $('#searchInput');
   const sortByNameBtn = $('#sortByName');
   const sortByPriceBtn = $('#sortByPrice');
+  const toggleViewBtn = $('#toggleViewModeBtn');
   const typeFilterBar = $('#adminTypeFilter');
 
   if (typeFilterBar && !typeFilterBar.dataset.initialized) {
@@ -641,8 +809,18 @@ function setupAdminSearchAndSort(products) {
         typeFilterBar.querySelectorAll('[data-type-filter]').forEach((b) => {
           b.classList.toggle('active', b === btn);
         });
+        renderAdminFolderBar();
         renderProducts(visibleProducts());
       });
+    });
+  }
+
+  if (toggleViewBtn && !toggleViewBtn.dataset.initialized) {
+    toggleViewBtn.dataset.initialized = 'true';
+    toggleViewBtn.addEventListener('click', () => {
+      adminViewMode = adminViewMode === 'grid' ? 'list' : 'grid';
+      try { localStorage.setItem('rf_admin_view', adminViewMode); } catch {}
+      renderProducts(visibleProducts());
     });
   }
 
@@ -668,6 +846,7 @@ function setupAdminSearchAndSort(products) {
     });
   }
 
+  renderAdminFolderBar();
   renderProducts(visibleProducts());
 }
 
@@ -1350,6 +1529,7 @@ function setupAiAssistantControls() {
           ? Number(state.data?.session?.sellerId)
           : ($('#prodSeller')?.value ? Number($('#prodSeller').value) : null);
         const fallbackCity = String($('#prodCity')?.value || getMySellerRecord()?.city || '').trim();
+        const folderVal = String($('#prodFolder')?.value || '').trim().slice(0, 50);
         const itemTypeVal = $('#prodItemType')?.value || 'product';
         let createdCount = 0;
 
@@ -1379,6 +1559,7 @@ function setupAiAssistantControls() {
           const attrs = {
             item_type: itemTypeVal,
             colors: [],
+            ...(folderVal ? { folder: folderVal } : {}),
             ...(cityVal ? { city: cityVal } : {}),
             ...(shortDetailVal ? { short_detail: shortDetailVal } : {}),
             ...(sellerIdVal ? { seller_id: sellerIdVal } : {})
@@ -1439,7 +1620,7 @@ function setupAiAssistantControls() {
   }
 }
 
-/* ---------- Formulario de producto (Categorías y Etiquetas agrupadas) ---------- */
+/* ---------- Formulario de producto (Categorías, Carpetas y Etiquetas agrupadas) ---------- */
 const AGE_RANGE_LABELS = {
   'niño/a': 'Niño/a (0–11 años)',
   'nino/a': 'Niño/a (0–11 años)',
@@ -1550,10 +1731,21 @@ function populateFormOptions() {
     cityDatalist.innerHTML = sortedCities.map((c) => `<option value="${escapeHtml(c)}"></option>`).join('');
   }
 
+  const folderDatalist = $('#prodFolderOptions');
+  if (folderDatalist) {
+    const foldersSet = new Set();
+    for (const p of getOwnProductsBase()) {
+      const f = getNormalizedFolder(p);
+      if (f) foldersSet.add(f);
+    }
+    const sortedFolders = Array.from(foldersSet).sort((a, b) => a.localeCompare(b, 'es'));
+    folderDatalist.innerHTML = sortedFolders.map((f) => `<option value="${escapeHtml(f)}"></option>`).join('');
+  }
+
   setupAiAssistantControls();
 }
 
-/* ---------- Gestión completa de Fotos (Portada + Galería ordenable desde nuevo o edición) + Colores ---------- */
+/* ---------- Gestión completa de Fotos (Portada + Galería ordenable) + Colores ---------- */
 let productVariants = [];
 let mainPhotoId = null;
 let galleryItems = [];
@@ -1880,6 +2072,7 @@ function openProductModal(prod = null, defaultType = 'product') {
     $('#prodOfferPrice').value = hasOffer ? prod.offer_price_gs : '';
     $('#prodOfferEnds').value = hasOffer ? toLocalInput(prod.offer_ends_at) : '';
     $('#prodCategory').value = prod.category_id || '';
+    if ($('#prodFolder')) $('#prodFolder').value = getNormalizedFolder(prod);
     $('#prodStatus').value = prod.status || 'active';
     const sellerSelect = $('#prodSeller');
     if (sellerSelect) {
@@ -1910,6 +2103,11 @@ function openProductModal(prod = null, defaultType = 'product') {
     $('#productForm').reset();
     $('#prodId').value = '';
     if ($('#prodItemType')) $('#prodItemType').value = defaultType || 'product';
+    if ($('#prodFolder')) {
+      $('#prodFolder').value = (adminFolderFilter !== 'all' && adminFolderFilter !== '__none__')
+        ? adminFolderFilter
+        : '';
+    }
     $('#prodStatus').value = 'active';
     const sellerSelect = $('#prodSeller');
     if (sellerSelect) {
@@ -2028,6 +2226,9 @@ $('#forgotForm').addEventListener('submit', async (e) => {
       })
     });
     $('#forgotForm').reset();
+    if (res.email && $('#loginEmail')) {
+      $('#loginEmail').value = res.email;
+    }
     $('#forgotMsg').textContent = res.message || 'Contraseña actualizada. Ya podés ingresar.';
     $('#forgotMsg').hidden = false;
   } catch (err) {
@@ -2106,6 +2307,7 @@ $('#productForm').addEventListener('submit', async (e) => {
           .filter((v) => v.name)
       : [];
 
+    const folderVal = String($('#prodFolder')?.value || '').trim().slice(0, 50);
     const cityVal = String($('#prodCity')?.value || '').trim().slice(0, 80);
     const neighborhoodVal = itemTypeVal === 'service'
       ? String($('#prodNeighborhood')?.value || '').trim().slice(0, 80)
@@ -2128,6 +2330,7 @@ $('#productForm').addEventListener('submit', async (e) => {
       ...baseAttrs,
       item_type: itemTypeVal,
       colors,
+      ...(folderVal ? { folder: folderVal } : {}),
       ...(cityVal ? { city: cityVal } : {}),
       ...(neighborhoodVal ? { neighborhood: neighborhoodVal } : {}),
       ...(serviceHoursVal ? { service_hours: serviceHoursVal } : {}),
@@ -2139,6 +2342,7 @@ $('#productForm').addEventListener('submit', async (e) => {
       ...(shortDetailVal ? { short_detail: shortDetailVal } : {}),
       ...(sellerIdVal ? { seller_id: sellerIdVal } : {})
     };
+    if (!folderVal) delete nextAttrs.folder;
     if (!cityVal) delete nextAttrs.city;
     if (!neighborhoodVal) delete nextAttrs.neighborhood;
     if (!serviceHoursVal) delete nextAttrs.service_hours;

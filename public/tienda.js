@@ -1,6 +1,6 @@
 const BRAND_NAME = "Regalafacil PY";
 let appData = { settings: {}, seller: null, sellers: [], cities: [], categories: [], tags: [], products: [] };
-let state = { search: "", kind: "all", categoryId: "", maxBudget: 0, cities: [], sort: "featured", giftContext: null };
+let state = { search: "", kind: "all", categoryId: "", maxBudget: 0, cities: [], sellers: [], sort: "featured", giftContext: null };
 let selectedColor = "";
 let currentProduct = null;
 let pendingRef = "";
@@ -19,8 +19,40 @@ let foodOrder = {
   note: ""
 };
 
+// Estado del Modo Explorar 3D (scroll infinito)
+let explorePool = [];
+let exploreCursor = 0;
+
 const formatGs = amount => "Gs. " + Number(amount || 0).toLocaleString('es-PY');
 const IMG_VER = Date.now();
+
+// ---------- Modo Oscuro automático + botón manual ----------
+function syncThemeIcons() {
+  const isDark = document.documentElement.classList.contains("dark");
+  const sun = document.getElementById("themeIconSun");
+  const moon = document.getElementById("themeIconMoon");
+  if (sun) sun.classList.toggle("hidden", !isDark);
+  if (moon) moon.classList.toggle("hidden", isDark);
+}
+
+window.toggleDarkMode = function() {
+  const isDark = document.documentElement.classList.toggle("dark");
+  try {
+    localStorage.setItem("rf_theme", isDark ? "dark" : "light");
+  } catch {}
+  syncThemeIcons();
+};
+
+if (window.matchMedia) {
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", (e) => {
+    try {
+      if (!localStorage.getItem("rf_theme")) {
+        document.documentElement.classList.toggle("dark", e.matches);
+        syncThemeIcons();
+      }
+    } catch {}
+  });
+}
 
 function normalizePhone(phone) {
   let d = String(phone || "").replace(/\D/g, "");
@@ -36,6 +68,13 @@ function getProductSeller(product) {
     if (found) return found;
   }
   return appData.seller || null;
+}
+
+function getProductStoreName(product) {
+  const owner = getProductSeller(product);
+  const name = String(owner?.name || "").trim();
+  if (name) return name;
+  return String(appData.settings?.business?.name || BRAND_NAME).trim();
 }
 
 function getProductPhone(product) {
@@ -79,9 +118,9 @@ function getItemKind(product) {
 }
 
 function getItemKindBadge(kind) {
-  if (kind === "service") return { label: "Servicio", emoji: "🔧", cls: "bg-sky-100 text-sky-800 border-sky-200" };
-  if (kind === "food") return { label: "Gastronomía", emoji: "🍔", cls: "bg-amber-100 text-amber-800 border-amber-200" };
-  return { label: "Producto", emoji: "🎁", cls: "bg-rose-50 text-brand-700 border-rose-200" };
+  if (kind === "service") return { label: "Servicio", emoji: "🔧", cls: "bg-sky-100 text-sky-800 border-sky-200 dark:bg-sky-900/80 dark:text-sky-200 dark:border-sky-700" };
+  if (kind === "food") return { label: "Gastronomía", emoji: "🍔", cls: "bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-900/80 dark:text-amber-200 dark:border-amber-700" };
+  return { label: "Producto", emoji: "🎁", cls: "bg-rose-50 text-brand-700 border-rose-200 dark:bg-rose-900/80 dark:text-rose-200 dark:border-rose-700" };
 }
 
 function getLocationLabel(product) {
@@ -149,7 +188,6 @@ const ls = {
   }
 };
 
-// Vendedor por enlace (?v=slug), guardado 30 dias (respaldo si el producto no tiene dueño asignado)
 let vslug = new URLSearchParams(location.search).get('v');
 if (vslug) {
   ls.set('seller', { slug: vslug, t: Date.now() });
@@ -351,6 +389,121 @@ function getEffectivePrice(p) {
   return Number(p.price_gs || 0);
 }
 
+// ---------- Selector múltiple de LOCALES / TIENDAS ----------
+function getAvailableSellers() {
+  const map = new Map();
+  for (const p of appData.products || []) {
+    const key = getProductOwnerKey(p);
+    const name = getProductStoreName(p);
+    if (!map.has(key)) {
+      map.set(key, { key, name, count: 0 });
+    }
+    map.get(key).count++;
+  }
+  return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name, 'es'));
+}
+
+function renderSellers(searchTerm = "") {
+  const listEl = document.getElementById("sellerOptionsList");
+  if (!listEl) return;
+
+  const cleanTerm = String(searchTerm || "").trim().toLowerCase();
+  const sellers = getAvailableSellers().filter(s => !cleanTerm || s.name.toLowerCase().includes(cleanTerm));
+
+  if (!sellers.length) {
+    listEl.innerHTML = `<p class="text-[11px] text-slate-400 px-2 py-2">Sin locales encontrados</p>`;
+    updateSellerButtonLabel();
+    return;
+  }
+
+  listEl.innerHTML = sellers.map(s => {
+    const checked = state.sellers.includes(s.key) ? "checked" : "";
+    return `
+      <label class="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl hover:bg-[#FAF7F5] dark:hover:bg-slate-800 cursor-pointer text-xs font-medium text-slate-700 dark:text-slate-200 select-none">
+        <span class="flex items-center gap-2 min-w-0">
+          <input
+            type="checkbox"
+            value="${esc(s.key)}"
+            ${checked}
+            onchange="toggleSellerSelection('${esc(s.key)}')"
+            class="w-4 h-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500 cursor-pointer shrink-0"
+          >
+          <span class="truncate">${esc(s.name)}</span>
+        </span>
+        <span class="text-[10px] font-bold text-slate-400 shrink-0">${s.count}</span>
+      </label>
+    `;
+  }).join("");
+
+  updateSellerButtonLabel();
+}
+
+window.filterSellerDropdownList = function(val) {
+  renderSellers(val);
+};
+
+function updateSellerButtonLabel() {
+  const labelEl = document.getElementById("sellerFilterLabel");
+  if (!labelEl) return;
+
+  if (!state.sellers.length) {
+    labelEl.textContent = "Todos los locales";
+    return;
+  }
+
+  const allSellers = getAvailableSellers();
+  const selectedNames = state.sellers.map(k => allSellers.find(s => s.key === k)?.name || "Local");
+
+  if (selectedNames.length === 1) {
+    labelEl.textContent = selectedNames[0];
+  } else {
+    labelEl.textContent = `${selectedNames[0]} +${selectedNames.length - 1}`;
+  }
+}
+
+window.toggleSellerDropdown = function() {
+  const dd = document.getElementById("sellerDropdown");
+  const cityDd = document.getElementById("cityDropdown");
+  if (cityDd) cityDd.classList.add("hidden");
+  if (!dd) return;
+  dd.classList.toggle("hidden");
+  if (!dd.classList.contains("hidden")) {
+    const searchEl = document.getElementById("sellerSearchInput");
+    if (searchEl) {
+      searchEl.value = "";
+      renderSellers("");
+    }
+  }
+};
+
+window.toggleSellerSelection = function(sellerKey) {
+  const idx = state.sellers.indexOf(sellerKey);
+  if (idx >= 0) {
+    state.sellers.splice(idx, 1);
+  } else {
+    state.sellers.push(sellerKey);
+  }
+  updateSellerButtonLabel();
+  renderProducts();
+};
+
+window.clearSellerFilter = function() {
+  state.sellers = [];
+  renderSellers("");
+  renderProducts();
+  const dd = document.getElementById("sellerDropdown");
+  if (dd) dd.classList.add("hidden");
+};
+
+window.filterBySingleSeller = function(sellerKey) {
+  state.sellers = [sellerKey];
+  renderSellers("");
+  updateSellerButtonLabel();
+  renderProducts();
+  const titleEl = document.getElementById("catalogTitle");
+  if (titleEl) titleEl.scrollIntoView({ behavior: "smooth", block: "start" });
+};
+
 // ---------- Selector múltiple de ciudades ----------
 function getAvailableCities() {
   const citiesMap = new Map();
@@ -380,7 +533,7 @@ function renderCities() {
     const key = city.toLowerCase();
     const checked = state.cities.includes(key) ? "checked" : "";
     return `
-      <label class="flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-[#FAF7F5] cursor-pointer text-xs font-medium text-slate-700 select-none">
+      <label class="flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-[#FAF7F5] dark:hover:bg-slate-800 cursor-pointer text-xs font-medium text-slate-700 dark:text-slate-200 select-none">
         <input
           type="checkbox"
           value="${esc(key)}"
@@ -417,6 +570,8 @@ function updateCityButtonLabel() {
 
 function toggleCityDropdown() {
   const dd = document.getElementById("cityDropdown");
+  const sellerDd = document.getElementById("sellerDropdown");
+  if (sellerDd) sellerDd.classList.add("hidden");
   if (!dd) return;
   dd.classList.toggle("hidden");
 }
@@ -441,15 +596,21 @@ function clearCityFilter() {
 }
 
 document.addEventListener("click", (e) => {
-  const wrap = document.getElementById("cityFilterWrap");
-  const dd = document.getElementById("cityDropdown");
-  if (wrap && dd && !wrap.contains(e.target)) {
-    dd.classList.add("hidden");
+  const cityWrap = document.getElementById("cityFilterWrap");
+  const cityDd = document.getElementById("cityDropdown");
+  if (cityWrap && cityDd && !cityWrap.contains(e.target)) {
+    cityDd.classList.add("hidden");
+  }
+  const sellerWrap = document.getElementById("sellerFilterWrap");
+  const sellerDd = document.getElementById("sellerDropdown");
+  if (sellerWrap && sellerDd && !sellerWrap.contains(e.target)) {
+    sellerDd.classList.add("hidden");
   }
 });
 
 async function initCatalog() {
   document.title = `${BRAND_NAME} · Productos, Servicios y Gastronomía`;
+  syncThemeIcons();
   try {
     const res = await fetch(vslug ? `/api/catalog?v=${encodeURIComponent(vslug)}` : '/api/catalog');
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -462,6 +623,7 @@ async function initCatalog() {
   }
 
   try { renderCategories(); } catch (err) { console.error(err); }
+  try { renderSellers(); } catch (err) { console.error(err); }
   try { renderCities(); } catch (err) { console.error(err); }
   try { renderProducts(); } catch (err) { console.error(err); }
 
@@ -494,13 +656,16 @@ function renderCategories() {
   );
 
   const isAllActive = state.categoryId === "";
-  let html = `<button onclick="setCategoryFilter('', this)" class="cat-chip ${isAllActive ? 'active bg-brand-600 text-white shadow-sm shadow-brand-500/20 font-bold' : 'bg-[#F6F1EE] text-slate-700 border border-[#E7DDD7] hover:border-slate-400 font-semibold'} shrink-0 px-3.5 py-2 rounded-2xl text-xs flex items-center gap-1.5 transition cursor-pointer"><span>🔥</span> Todo</button>`;
+  const baseCls = "bg-[#F6F1EE] dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-[#E7DDD7] dark:border-slate-700 hover:border-slate-400 font-semibold";
+  const activeCls = "active bg-brand-600 text-white shadow-sm shadow-brand-500/20 font-bold";
+
+  let html = `<button onclick="setCategoryFilter('', this)" class="cat-chip ${isAllActive ? activeCls : baseCls} shrink-0 px-3.5 py-2 rounded-2xl text-xs flex items-center gap-1.5 transition cursor-pointer"><span>🔥</span> Todo</button>`;
 
   (appData.categories || [])
     .filter(c => activeCatIds.has(String(c.id)))
     .forEach(c => {
       const active = String(state.categoryId) === String(c.id);
-      html += `<button onclick="setCategoryFilter('${c.id}', this)" class="cat-chip ${active ? 'active bg-brand-600 text-white shadow-sm shadow-brand-500/20 font-bold' : 'bg-[#F6F1EE] text-slate-700 border border-[#E7DDD7] hover:border-slate-400 font-semibold'} shrink-0 px-3.5 py-2 rounded-2xl text-xs flex items-center gap-1.5 transition cursor-pointer"><span>📁</span> ${esc(c.name)}</button>`;
+      html += `<button onclick="setCategoryFilter('${c.id}', this)" class="cat-chip ${active ? activeCls : baseCls} shrink-0 px-3.5 py-2 rounded-2xl text-xs flex items-center gap-1.5 transition cursor-pointer"><span>📁</span> ${esc(c.name)}</button>`;
     });
 
   container.innerHTML = html;
@@ -508,14 +673,14 @@ function renderCategories() {
 
 function updateKindChipStyles(activeKind) {
   const baseByKind = {
-    all: "kind-chip shrink-0 px-3.5 py-2 rounded-2xl text-xs font-semibold bg-[#F6F1EE] text-slate-700 border border-[#E7DDD7] hover:border-slate-400 flex items-center gap-1.5 transition cursor-pointer",
-    product: "kind-chip shrink-0 px-3.5 py-2 rounded-2xl text-xs font-semibold bg-rose-50 text-brand-700 border border-rose-200 hover:border-brand-500 flex items-center gap-1.5 transition cursor-pointer",
-    service: "kind-chip shrink-0 px-3.5 py-2 rounded-2xl text-xs font-semibold bg-sky-50 text-sky-800 border border-sky-200 hover:border-sky-500 flex items-center gap-1.5 transition cursor-pointer",
-    food: "kind-chip shrink-0 px-3.5 py-2 rounded-2xl text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200 hover:border-amber-500 flex items-center gap-1.5 transition cursor-pointer"
+    all: "kind-chip shrink-0 px-3.5 py-2 rounded-2xl text-xs font-semibold bg-[#F6F1EE] dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-[#E7DDD7] dark:border-slate-700 hover:border-slate-400 flex items-center gap-1.5 transition cursor-pointer",
+    product: "kind-chip shrink-0 px-3.5 py-2 rounded-2xl text-xs font-semibold bg-rose-50 dark:bg-rose-500/10 text-brand-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 hover:border-brand-500 flex items-center gap-1.5 transition cursor-pointer",
+    service: "kind-chip shrink-0 px-3.5 py-2 rounded-2xl text-xs font-semibold bg-sky-50 dark:bg-sky-500/10 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-500/30 hover:border-sky-500 flex items-center gap-1.5 transition cursor-pointer",
+    food: "kind-chip shrink-0 px-3.5 py-2 rounded-2xl text-xs font-semibold bg-amber-50 dark:bg-amber-500/10 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 hover:border-amber-500 flex items-center gap-1.5 transition cursor-pointer"
   };
 
   const activeByKind = {
-    all: "kind-chip active shrink-0 px-3.5 py-2 rounded-2xl text-xs font-bold bg-slate-900 text-white shadow-sm flex items-center gap-1.5 transition cursor-pointer",
+    all: "kind-chip active shrink-0 px-3.5 py-2 rounded-2xl text-xs font-bold bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-sm flex items-center gap-1.5 transition cursor-pointer",
     product: "kind-chip active shrink-0 px-3.5 py-2 rounded-2xl text-xs font-bold bg-brand-600 text-white shadow-sm flex items-center gap-1.5 transition cursor-pointer",
     service: "kind-chip active shrink-0 px-3.5 py-2 rounded-2xl text-xs font-bold bg-sky-600 text-white shadow-sm flex items-center gap-1.5 transition cursor-pointer",
     food: "kind-chip active shrink-0 px-3.5 py-2 rounded-2xl text-xs font-bold bg-amber-600 text-white shadow-sm flex items-center gap-1.5 transition cursor-pointer"
@@ -581,7 +746,7 @@ function getSearchMatchScore(product, query) {
   if (!query) return 0;
   const kind = getItemKind(product);
   const catObj = (appData.categories || []).find(c => String(c.id) === String(product.category_id));
-  const owner = getProductSeller(product);
+  const storeName = getProductStoreName(product);
   const hay = [
     product.name || "",
     product.description || "",
@@ -589,7 +754,7 @@ function getSearchMatchScore(product, query) {
     product.attributes?.neighborhood || "",
     product.attributes?.barrio || "",
     catObj?.name || "",
-    owner?.name || "",
+    storeName || "",
     kind
   ].join(" ").toLowerCase();
 
@@ -597,18 +762,13 @@ function getSearchMatchScore(product, query) {
 
   let score = 1;
   if (String(product.name || "").toLowerCase().includes(query)) score += 4;
+  if (storeName.toLowerCase().includes(query)) score += 3;
   if (String(catObj?.name || "").toLowerCase().includes(query)) score += 3;
   if (kind === "service") score += 2;
   return score;
 }
 
-function renderProducts() {
-  const grid = document.getElementById("productGrid");
-  const emptyState = document.getElementById("emptyState");
-  const countLabel = document.getElementById("productCount");
-  const resetMob = document.getElementById("resetHeaderBtnMobile");
-  const resetDesk = document.getElementById("resetHeaderBtnDesktop");
-
+function getFilteredProducts() {
   let list = (appData.products || []).filter(p => {
     const matchesKind = state.kind === "all" || getItemKind(p) === state.kind;
     const matchesSearch = state.search === "" || getSearchMatchScore(p, state.search) >= 0;
@@ -617,7 +777,9 @@ function renderProducts() {
     const matchesBudget = state.maxBudget === 0 || price <= state.maxBudget;
     const prodCity = String(p?.attributes?.city || '').trim().toLowerCase();
     const matchesCity = state.cities.length === 0 || state.cities.includes(prodCity);
-    return matchesKind && matchesSearch && matchesCat && matchesBudget && matchesCity;
+    const ownerKey = getProductOwnerKey(p);
+    const matchesSeller = state.sellers.length === 0 || state.sellers.includes(ownerKey);
+    return matchesKind && matchesSearch && matchesCat && matchesBudget && matchesCity && matchesSeller;
   });
 
   const assistantTitleEl = document.getElementById("assistantTitleMsg");
@@ -657,7 +819,19 @@ function renderProducts() {
     list.sort((a, b) => getSearchMatchScore(b, state.search) - getSearchMatchScore(a, state.search));
   }
 
-  const hasActiveFilter = state.kind !== "all" || state.search !== "" || state.categoryId !== "" || state.maxBudget > 0 || state.cities.length > 0 || state.giftContext !== null;
+  return list;
+}
+
+function renderProducts() {
+  const grid = document.getElementById("productGrid");
+  const emptyState = document.getElementById("emptyState");
+  const countLabel = document.getElementById("productCount");
+  const resetMob = document.getElementById("resetHeaderBtnMobile");
+  const resetDesk = document.getElementById("resetHeaderBtnDesktop");
+
+  const list = getFilteredProducts();
+
+  const hasActiveFilter = state.kind !== "all" || state.search !== "" || state.categoryId !== "" || state.maxBudget > 0 || state.cities.length > 0 || state.sellers.length > 0 || state.giftContext !== null;
   if (resetMob) resetMob.classList.toggle("hidden", !hasActiveFilter);
   if (resetDesk) resetDesk.classList.toggle("hidden", !hasActiveFilter);
   if (countLabel) countLabel.textContent = `${list.length} ${list.length === 1 ? 'opción' : 'opciones'}`;
@@ -678,6 +852,8 @@ function renderProducts() {
     const catObj = (appData.categories || []).find(c => c.id === p.category_id);
     const catStr = catObj ? catObj.name : 'General';
     const locStr = getLocationLabel(p);
+    const storeName = getProductStoreName(p);
+    const ownerKey = getProductOwnerKey(p);
     const kind = getItemKind(p);
     const kindBadge = getItemKindBadge(kind);
     const hoursStr = kind === "service" ? getServiceHoursLabel(p) : "";
@@ -686,20 +862,20 @@ function renderProducts() {
     const badgeHtml = hasOffer
       ? `<span class="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-brand-600 text-white shadow-sm">Oferta</span>`
       : (customBadge
-          ? `<span class="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-white/95 text-slate-800 shadow-xs">${esc(customBadge)}</span>`
+          ? `<span class="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-white/95 dark:bg-slate-900/95 text-slate-800 dark:text-white shadow-xs">${esc(customBadge)}</span>`
           : '');
 
     const ctaLabel = kind === "service"
       ? "Elegir fecha y horario"
-      : (kind === "food" ? "Pedir / Elegir cantidades" : "Me interesa");
+      : (kind === "food" ? "Pedir / Cantidades" : "Me interesa");
 
     return `
       <article
         onclick="openProductModal(${p.id})"
-        style="animation-delay: ${index * 25}ms"
-        class="animate-pop bg-white rounded-3xl overflow-hidden border border-[#EFE8E3] shadow-sm hover:shadow-md transition flex flex-col cursor-pointer active:scale-[0.98]"
+        style="animation-delay: ${Math.min(index, 12) * 20}ms"
+        class="animate-pop bg-white dark:bg-slate-900 rounded-3xl overflow-hidden border border-[#EFE8E3] dark:border-slate-800 shadow-sm hover:shadow-md transition flex flex-col cursor-pointer active:scale-[0.98]"
       >
-        <div class="relative aspect-square bg-[#F6F1EE] overflow-hidden">
+        <div class="relative aspect-square bg-[#F6F1EE] dark:bg-slate-800 overflow-hidden">
           <img src="${imgUrl}" alt="${esc(p.name)}" loading="lazy" class="w-full h-full object-cover hover:scale-105 transition duration-300">
           ${badgeHtml}
           <span class="absolute bottom-2 right-2 px-2 py-0.5 rounded-full text-[10px] font-bold border shadow-2xs ${kindBadge.cls}">
@@ -709,16 +885,27 @@ function renderProducts() {
 
         <div class="p-3.5 flex-1 flex flex-col justify-between gap-2">
           <div>
-            <span class="text-[10px] font-semibold text-slate-500 uppercase tracking-wide block truncate">${esc(catStr)}${locStr ? ` · ${esc(locStr)}` : ''}</span>
-            <h4 class="font-display font-bold text-xs sm:text-sm text-slate-900 line-clamp-2 leading-snug mt-0.5">
+            <!-- Nombre del local visible en la tarjeta -->
+            <button
+              type="button"
+              onclick="event.stopPropagation(); filterBySingleSeller('${esc(ownerKey)}')"
+              title="Ver todo de ${esc(storeName)}"
+              class="inline-flex items-center gap-1 max-w-full text-[10px] font-bold text-slate-600 dark:text-slate-300 bg-[#F6F1EE] dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-500/20 hover:text-brand-600 dark:hover:text-rose-300 px-2 py-0.5 rounded-full mb-1.5 transition cursor-pointer"
+            >
+              <span>🏪</span>
+              <span class="truncate">${esc(storeName)}</span>
+            </button>
+
+            <span class="text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide block truncate">${esc(catStr)}${locStr ? ` · ${esc(locStr)}` : ''}</span>
+            <h4 class="font-display font-bold text-xs sm:text-sm text-slate-900 dark:text-white line-clamp-2 leading-snug mt-0.5">
               ${esc(p.name)}
             </h4>
-            ${hoursStr ? `<p class="text-[10px] font-semibold text-sky-700 mt-1 truncate">⏰ ${esc(hoursStr)}</p>` : ''}
+            ${hoursStr ? `<p class="text-[10px] font-semibold text-sky-700 dark:text-sky-400 mt-1 truncate">⏰ ${esc(hoursStr)}</p>` : ''}
           </div>
 
           <div class="pt-1">
             <div class="flex items-baseline gap-1.5">
-              <p class="font-display font-extrabold text-sm sm:text-base text-brand-600">${price > 0 ? formatGs(price) : 'A consultar'}</p>
+              <p class="font-display font-extrabold text-sm sm:text-base text-brand-600 dark:text-rose-400">${price > 0 ? formatGs(price) : 'A consultar'}</p>
               ${hasOffer ? `<s class="text-[11px] text-slate-400">${formatGs(p.price_gs)}</s>` : ''}
             </div>
             <div class="mt-2.5 w-full py-2.5 px-3 rounded-xl bg-whatsapp-500 hover:bg-whatsapp-600 text-white font-bold text-xs shadow-sm shadow-emerald-500/20 flex items-center justify-center gap-1.5 transition">
@@ -761,10 +948,10 @@ function handleSort(val) {
 function setBudgetFilter(max, btnEl) {
   state.maxBudget = max;
   document.querySelectorAll(".budget-chip").forEach(btn => {
-    btn.className = "budget-chip shrink-0 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#F6F1EE] text-slate-700 border border-[#E7DDD7] hover:border-slate-400 transition cursor-pointer";
+    btn.className = "budget-chip shrink-0 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#F6F1EE] dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-[#E7DDD7] dark:border-slate-700 hover:border-slate-400 transition cursor-pointer";
   });
   if (btnEl) {
-    btnEl.className = "budget-chip active shrink-0 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-900 text-white shadow-sm transition cursor-pointer";
+    btnEl.className = "budget-chip active shrink-0 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-sm transition cursor-pointer";
   }
   document.getElementById("budgetLabel").textContent = max === 0 ? "Todos los precios" : `Hasta ${formatGs(max)}`;
   renderProducts();
@@ -773,7 +960,7 @@ function setBudgetFilter(max, btnEl) {
 function setCategoryFilter(catId, btnEl) {
   state.categoryId = catId;
   document.querySelectorAll(".cat-chip").forEach(btn => {
-    btn.className = "cat-chip shrink-0 px-3.5 py-2 rounded-2xl text-xs font-semibold bg-[#F6F1EE] text-slate-700 border border-[#E7DDD7] hover:border-slate-400 flex items-center gap-1.5 transition cursor-pointer";
+    btn.className = "cat-chip shrink-0 px-3.5 py-2 rounded-2xl text-xs font-semibold bg-[#F6F1EE] dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-[#E7DDD7] dark:border-slate-700 hover:border-slate-400 flex items-center gap-1.5 transition cursor-pointer";
   });
   if (btnEl) {
     btnEl.className = "cat-chip active shrink-0 px-3.5 py-2 rounded-2xl text-xs font-bold bg-brand-600 text-white shadow-sm shadow-brand-500/20 flex items-center gap-1.5 transition cursor-pointer";
@@ -788,14 +975,18 @@ function resetAllFilters() {
   state.categoryId = "";
   state.maxBudget = 0;
   state.cities = [];
+  state.sellers = [];
   state.sort = "featured";
   state.giftContext = null;
 
   document.getElementById("searchInput").value = "";
   updateKindChipStyles("all");
+  renderSellers("");
   renderCities();
-  const dd = document.getElementById("cityDropdown");
-  if (dd) dd.classList.add("hidden");
+  const cityDd = document.getElementById("cityDropdown");
+  if (cityDd) cityDd.classList.add("hidden");
+  const sellerDd = document.getElementById("sellerDropdown");
+  if (sellerDd) sellerDd.classList.add("hidden");
 
   document.getElementById("sortSelect").value = "featured";
   document.getElementById("clearSearchBtn").classList.add("hidden");
@@ -809,36 +1000,203 @@ function resetAllFilters() {
   renderProducts();
 }
 
+// ---------- MODO EXPLORAR 3D (SCROLL INFINITO ESTILO TIKTOK) ----------
+function shuffleArray(arr) {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function buildExploreSlideHtml(p, isFirst) {
+  const price = getEffectivePrice(p);
+  const hasOffer = p.offer_price_gs != null && price < Number(p.price_gs);
+  const imgUrl = p.image_ids && p.image_ids.length ? `/api/image/${p.image_ids[0]}?v=${IMG_VER}` : 'https://placehold.co/600x600/0f172a/cbd5e1?text=Sin+Foto';
+  const kind = getItemKind(p);
+  const kindBadge = getItemKindBadge(kind);
+  const storeName = getProductStoreName(p);
+  const locStr = getLocationLabel(p);
+  const shortDesc = p.attributes?.short_detail || p.description || "";
+
+  const btnText = kind === "service"
+    ? "Ver servicio y agendar"
+    : (kind === "food" ? "Ver menú y pedir" : "Ver detalle del producto");
+
+  return `
+    <section class="explore-slide relative flex items-center justify-center p-4 sm:p-6 overflow-hidden">
+      <!-- Fondo ambiental difuminado -->
+      <div class="absolute inset-0 bg-cover bg-center scale-110 blur-3xl opacity-35" style="background-image:url('${imgUrl}');"></div>
+      <div class="absolute inset-0 bg-gradient-to-b from-slate-950/70 via-slate-950/50 to-slate-950/90"></div>
+
+      <!-- Tarjeta 3D interactiva -->
+      <div class="explore-card-3d explore-card-idle relative z-10 w-full max-w-sm bg-slate-900/90 backdrop-blur-xl border border-white/15 rounded-[2rem] overflow-hidden shadow-[0_25px_70px_rgba(0,0,0,0.65)] flex flex-col max-h-[82dvh]">
+        <div class="relative aspect-[4/4] sm:aspect-square bg-slate-950 overflow-hidden shrink-0">
+          <img src="${imgUrl}" alt="${esc(p.name)}" loading="lazy" class="w-full h-full object-cover">
+          <div class="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-slate-900 to-transparent"></div>
+          ${hasOffer ? `<span class="absolute top-3.5 left-3.5 px-3 py-1 rounded-full text-[11px] font-extrabold bg-brand-600 text-white shadow-lg">🔥 Oferta</span>` : ''}
+          <span class="absolute top-3.5 right-3.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-black/55 backdrop-blur-md text-white border border-white/15">
+            ${kindBadge.emoji} ${esc(kindBadge.label)}
+          </span>
+        </div>
+
+        <div class="p-5 flex-1 flex flex-col justify-between gap-3.5">
+          <div class="space-y-1.5">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="inline-flex items-center gap-1 text-[11px] font-bold text-rose-200 bg-rose-500/20 border border-rose-400/30 px-2.5 py-0.5 rounded-full">
+                🏪 ${esc(storeName)}
+              </span>
+              ${locStr ? `<span class="text-[11px] font-semibold text-slate-300">📍 ${esc(locStr)}</span>` : ''}
+            </div>
+
+            <h3 class="font-display font-extrabold text-lg sm:text-xl text-white leading-snug line-clamp-2">
+              ${esc(p.name)}
+            </h3>
+
+            ${shortDesc ? `<p class="text-xs text-slate-300 line-clamp-2 leading-relaxed">${esc(shortDesc)}</p>` : ''}
+          </div>
+
+          <div class="space-y-3">
+            <div class="flex items-baseline gap-2">
+              <span class="font-display font-extrabold text-2xl text-white">${price > 0 ? formatGs(price) : 'A consultar'}</span>
+              ${hasOffer ? `<s class="text-xs text-slate-400">${formatGs(p.price_gs)}</s>` : ''}
+            </div>
+
+            <button
+              type="button"
+              onclick="openFromExplore(${p.id})"
+              class="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-brand-600 to-rose-500 hover:brightness-110 text-white font-display font-extrabold text-sm shadow-lg shadow-brand-600/35 flex items-center justify-center gap-2 transition active:scale-[0.98] cursor-pointer"
+            >
+              <span>✨ ${esc(btnText)}</span>
+              <i data-lucide="arrow-right" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      ${isFirst ? `
+        <div class="absolute bottom-4 inset-x-0 flex justify-center pointer-events-none z-20">
+          <span class="px-3 py-1 rounded-full bg-white/10 backdrop-blur-md border border-white/15 text-[11px] font-semibold text-slate-200 animate-bounce">
+            ↑ Deslizá hacia arriba para ver más
+          </span>
+        </div>
+      ` : ''}
+    </section>
+  `;
+}
+
+function attachExplore3DTilt(container) {
+  container.querySelectorAll(".explore-card-3d:not([data-tilt-ready])").forEach(card => {
+    card.dataset.tiltReady = "true";
+    card.addEventListener("pointermove", (e) => {
+      if (e.pointerType === "touch") return;
+      const rect = card.getBoundingClientRect();
+      const x = (e.clientX - rect.left) / rect.width - 0.5;
+      const y = (e.clientY - rect.top) / rect.height - 0.5;
+      card.classList.remove("explore-card-idle");
+      card.style.transform = `rotateX(${(-y * 10).toFixed(2)}deg) rotateY(${(x * 10).toFixed(2)}deg) scale(1.015)`;
+    });
+    card.addEventListener("pointerleave", () => {
+      card.style.transform = "";
+      card.classList.add("explore-card-idle");
+    });
+  });
+}
+
+function appendExploreBatch(count = 6) {
+  const feed = document.getElementById("exploreFeed");
+  if (!feed || !explorePool.length) return;
+
+  let html = "";
+  for (let i = 0; i < count; i++) {
+    const prod = explorePool[exploreCursor % explorePool.length];
+    const isFirst = exploreCursor === 0;
+    html += buildExploreSlideHtml(prod, isFirst);
+    exploreCursor++;
+    if (exploreCursor % explorePool.length === 0 && explorePool.length > 2) {
+      explorePool = shuffleArray(explorePool);
+    }
+  }
+  feed.insertAdjacentHTML("beforeend", html);
+  attachExplore3DTilt(feed);
+  if (window.lucide && typeof lucide.createIcons === 'function') {
+    lucide.createIcons();
+  }
+}
+
+window.openExploreMode = function() {
+  const modal = document.getElementById("exploreModal");
+  const feed = document.getElementById("exploreFeed");
+  if (!modal || !feed) return;
+
+  const base = getFilteredProducts();
+  const source = base.length ? base : (appData.products || []);
+  if (!source.length) {
+    alert("Todavía no hay publicaciones cargadas para explorar.");
+    return;
+  }
+
+  explorePool = shuffleArray(source);
+  exploreCursor = 0;
+  feed.innerHTML = "";
+  appendExploreBatch(6);
+
+  if (!feed.dataset.scrollBound) {
+    feed.dataset.scrollBound = "true";
+    feed.addEventListener("scroll", () => {
+      if (feed.scrollTop + feed.clientHeight >= feed.scrollHeight - feed.clientHeight * 1.5) {
+        appendExploreBatch(4);
+      }
+    }, { passive: true });
+  }
+
+  feed.scrollTop = 0;
+  modal.classList.remove("hidden");
+  document.body.style.overflow = "hidden";
+};
+
+window.closeExploreMode = function() {
+  const modal = document.getElementById("exploreModal");
+  if (modal) modal.classList.add("hidden");
+  document.body.style.overflow = "";
+};
+
+window.openFromExplore = function(productId) {
+  closeExploreMode();
+  openProductModal(productId);
+};
+
 // ---------- Selector con calendario real y horarios para Servicios dentro del modal ----------
 function getServicePickerElement() {
   let box = document.getElementById("serviceScheduleBox");
   if (box) return box;
 
   const bulletsEl = document.getElementById("modalBullets");
-  const infoCard = bulletsEl ? bulletsEl.closest(".bg-\\[\\#FAF7F5\\]") : null;
+  const infoCard = bulletsEl ? bulletsEl.closest(".rounded-2xl") : null;
   if (!infoCard || !infoCard.parentElement) return null;
 
   box = document.createElement("div");
   box.id = "serviceScheduleBox";
-  box.className = "hidden bg-sky-50/80 rounded-2xl p-3.5 border border-sky-200 space-y-2.5";
+  box.className = "hidden bg-sky-50/80 dark:bg-sky-950/50 rounded-2xl p-3.5 border border-sky-200 dark:border-sky-800 space-y-2.5";
   box.innerHTML = `
     <div class="flex items-center justify-between gap-2 flex-wrap">
-      <p class="text-[11px] font-bold uppercase tracking-wider text-sky-900">¿Cuándo te gustaría coordinar?</p>
-      <span id="serviceRefHoursBadge" class="text-[10px] font-bold text-sky-700 bg-white px-2 py-0.5 rounded-md border border-sky-200 hidden"></span>
+      <p class="text-[11px] font-bold uppercase tracking-wider text-sky-900 dark:text-sky-200">¿Cuándo te gustaría coordinar?</p>
+      <span id="serviceRefHoursBadge" class="text-[10px] font-bold text-sky-700 dark:text-sky-200 bg-white dark:bg-slate-900 px-2 py-0.5 rounded-md border border-sky-200 dark:border-sky-700 hidden"></span>
     </div>
     <div class="grid grid-cols-2 gap-2">
       <div>
-        <label for="serviceDateInput" class="block text-[10px] font-bold text-slate-600 mb-1">Fecha</label>
+        <label for="serviceDateInput" class="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1">Fecha</label>
         <input
           type="date"
           id="serviceDateInput"
           onchange="updateServiceSchedule()"
-          class="w-full bg-white border border-sky-200 rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-800 focus:outline-none focus:border-sky-500"
+          class="w-full bg-white dark:bg-slate-900 border border-sky-200 dark:border-sky-700 rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-800 dark:text-white focus:outline-none focus:border-sky-500"
         >
       </div>
       <div>
-        <label for="serviceSlotSelect" class="block text-[10px] font-bold text-slate-600 mb-1">Horario</label>
-        <select id="serviceSlotSelect" onchange="updateServiceSchedule()" class="w-full bg-white border border-sky-200 rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-800 focus:outline-none focus:border-sky-500">
+        <label for="serviceSlotSelect" class="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1">Horario</label>
+        <select id="serviceSlotSelect" onchange="updateServiceSchedule()" class="w-full bg-white dark:bg-slate-900 border border-sky-200 dark:border-sky-700 rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-800 dark:text-white focus:outline-none focus:border-sky-500">
           <option value="A coordinar">A coordinar</option>
         </select>
       </div>
@@ -909,26 +1267,26 @@ function getFoodPickerElement() {
   if (box) return box;
 
   const bulletsEl = document.getElementById("modalBullets");
-  const infoCard = bulletsEl ? bulletsEl.closest(".bg-\\[\\#FAF7F5\\]") : null;
+  const infoCard = bulletsEl ? bulletsEl.closest(".rounded-2xl") : null;
   if (!infoCard || !infoCard.parentElement) return null;
 
   box = document.createElement("div");
   box.id = "foodOrderBox";
-  box.className = "hidden bg-amber-50/80 rounded-2xl p-3.5 border border-amber-200 space-y-2.5";
+  box.className = "hidden bg-amber-50/80 dark:bg-amber-950/40 rounded-2xl p-3.5 border border-amber-200 dark:border-amber-800 space-y-2.5";
   box.innerHTML = `
     <div class="flex items-center justify-between gap-2">
-      <p class="text-[11px] font-bold uppercase tracking-wider text-amber-900">Elegí cantidades del local</p>
-      <span id="foodSubtotalBadge" class="text-[11px] font-extrabold text-amber-900 bg-white px-2.5 py-0.5 rounded-md border border-amber-200">Gs. 0</span>
+      <p class="text-[11px] font-bold uppercase tracking-wider text-amber-900 dark:text-amber-200">Elegí cantidades del local</p>
+      <span id="foodSubtotalBadge" class="text-[11px] font-extrabold text-amber-900 dark:text-amber-200 bg-white dark:bg-slate-900 px-2.5 py-0.5 rounded-md border border-amber-200 dark:border-amber-700">Gs. 0</span>
     </div>
     <div id="foodItemsList" class="space-y-2 max-h-44 overflow-y-auto pr-0.5"></div>
     <div>
-      <label for="foodNoteInput" class="block text-[10px] font-bold text-slate-600 mb-1">Aclaración rápida (opcional)</label>
+      <label for="foodNoteInput" class="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1">Aclaración rápida (opcional)</label>
       <input
         type="text"
         id="foodNoteInput"
         oninput="updateFoodNote(this.value)"
         placeholder="Ej: sin cebolla, tamaño grande..."
-        class="w-full bg-white border border-amber-200 rounded-xl px-2.5 py-2 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-amber-500"
+        class="w-full bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-700 rounded-xl px-2.5 py-2 text-xs text-slate-800 dark:text-white placeholder-slate-400 focus:outline-none focus:border-amber-500"
       >
     </div>
   `;
@@ -946,14 +1304,14 @@ function renderFoodItemsList(mainProduct) {
     const qty = Math.max(0, Number(foodOrder.quantities[item.id] || 0));
     const unitPrice = getEffectivePrice(item);
     return `
-      <div class="flex items-center justify-between gap-2 bg-white rounded-xl px-2.5 py-2 border border-amber-100">
+      <div class="flex items-center justify-between gap-2 bg-white dark:bg-slate-900 rounded-xl px-2.5 py-2 border border-amber-100 dark:border-slate-700">
         <div class="min-w-0 flex-1">
-          <p class="text-xs font-bold text-slate-800 truncate">${esc(item.name)}</p>
-          <p class="text-[11px] font-semibold text-amber-800">${unitPrice > 0 ? formatGs(unitPrice) : 'A consultar'}</p>
+          <p class="text-xs font-bold text-slate-800 dark:text-white truncate">${esc(item.name)}</p>
+          <p class="text-[11px] font-semibold text-amber-800 dark:text-amber-300">${unitPrice > 0 ? formatGs(unitPrice) : 'A consultar'}</p>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
-          <button type="button" onclick="changeFoodQty(${item.id}, -1)" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs flex items-center justify-center cursor-pointer transition">-</button>
-          <span class="w-5 text-center text-xs font-extrabold text-slate-900">${qty}</span>
+          <button type="button" onclick="changeFoodQty(${item.id}, -1)" class="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-white font-bold text-xs flex items-center justify-center cursor-pointer transition">-</button>
+          <span class="w-5 text-center text-xs font-extrabold text-slate-900 dark:text-white">${qty}</span>
           <button type="button" onclick="changeFoodQty(${item.id}, 1)" class="w-7 h-7 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs flex items-center justify-center cursor-pointer transition">+</button>
         </div>
       </div>
@@ -1015,6 +1373,8 @@ function openProductModal(id, initialImageId = null) {
   const price = getEffectivePrice(p);
   const kind = getItemKind(p);
   const kindBadge = getItemKindBadge(kind);
+  const storeName = getProductStoreName(p);
+  const ownerKey = getProductOwnerKey(p);
   const waLabelEl = document.querySelector("#modalWhatsappBtn span");
 
   const images = p.images || (p.image_ids ? p.image_ids.map(imgId => ({ id: imgId })) : []);
@@ -1030,6 +1390,12 @@ function openProductModal(id, initialImageId = null) {
   document.getElementById("modalCategory").textContent = catObj ? catObj.name : "General";
   document.getElementById("modalTitle").textContent = p.name;
   document.getElementById("modalPrice").textContent = price > 0 ? formatGs(price) : "Consultar precio";
+
+  const storeLine = document.getElementById("modalStoreLine");
+  if (storeLine) {
+    storeLine.innerHTML = `<span>🏪 Local:</span> <button type="button" onclick="closeProductModal(); filterBySingleSeller('${esc(ownerKey)}')" class="text-brand-600 dark:text-rose-400 font-bold hover:underline cursor-pointer">${esc(storeName)}</button>`;
+    storeLine.classList.remove("hidden");
+  }
 
   syncSelectedVariantByImage(currentActiveImageId);
   configureServiceUi(p);
@@ -1052,15 +1418,15 @@ function openProductModal(id, initialImageId = null) {
   const hoursStr = kind === "service" ? getServiceHoursLabel(p) : "";
   const extraMeta = [];
   if (locStr) extraMeta.push(`<li class="flex items-start gap-2"><span class="text-brand-600 font-bold">📍</span><span><strong>Zona:</strong> ${esc(locStr)}</span></li>`);
-  if (hoursStr) extraMeta.push(`<li class="flex items-start gap-2"><span class="text-sky-700 font-bold">⏰</span><span><strong>Horario habitual:</strong> ${esc(hoursStr)}</span></li>`);
+  if (hoursStr) extraMeta.push(`<li class="flex items-start gap-2"><span class="text-sky-700 dark:text-sky-400 font-bold">⏰</span><span><strong>Horario habitual:</strong> ${esc(hoursStr)}</span></li>`);
 
   let bulletsHtml = extraMeta.join("");
   if (highlights.length > 0) {
     bulletsHtml += highlights.map(h => `<li class="flex items-start gap-2"><span class="text-emerald-600 font-bold">✓</span><span>${esc(h)}</span></li>`).join("");
   } else if (p.description && String(p.description).trim()) {
-    bulletsHtml += `<li class="text-slate-600">${esc(p.description)}</li>`;
+    bulletsHtml += `<li class="text-slate-600 dark:text-slate-300">${esc(p.description)}</li>`;
   } else if (!bulletsHtml) {
-    bulletsHtml = `<li class="text-slate-600">Disponible para consultar por WhatsApp.</li>`;
+    bulletsHtml = `<li class="text-slate-600 dark:text-slate-300">Disponible para consultar por WhatsApp.</li>`;
   }
   document.getElementById("modalBullets").innerHTML = bulletsHtml;
 
@@ -1092,7 +1458,7 @@ function renderModalThumbnails(images) {
 
   thumbContainer.classList.remove("hidden");
   thumbContainer.innerHTML = images.map((img) => `
-    <button type="button" onclick="setActiveImage(${img.id})" class="w-14 h-14 rounded-xl overflow-hidden border-2 shrink-0 ${currentActiveImageId === img.id ? 'border-brand-600 shadow-sm' : 'border-slate-200 opacity-70 hover:opacity-100'} transition cursor-pointer">
+    <button type="button" onclick="setActiveImage(${img.id})" class="w-14 h-14 rounded-xl overflow-hidden border-2 shrink-0 ${currentActiveImageId === img.id ? 'border-brand-600 shadow-sm' : 'border-slate-200 dark:border-slate-700 opacity-70 hover:opacity-100'} transition cursor-pointer">
       <img src="/api/image/${img.id}?v=${IMG_VER}" class="w-full h-full object-cover" />
     </button>
   `).join("");
@@ -1129,7 +1495,7 @@ window.setActiveImage = function(imgId) {
       const isActive = btn.getAttribute("onclick").includes(`setActiveImage(${imgId})`);
       btn.className = isActive
         ? "w-14 h-14 rounded-xl overflow-hidden border-2 border-brand-600 shadow-sm shrink-0 transition cursor-pointer"
-        : "w-14 h-14 rounded-xl overflow-hidden border-2 border-slate-200 opacity-70 hover:opacity-100 shrink-0 transition cursor-pointer";
+        : "w-14 h-14 rounded-xl overflow-hidden border-2 border-slate-200 dark:border-slate-700 opacity-70 hover:opacity-100 shrink-0 transition cursor-pointer";
     });
   }
 };
@@ -1236,11 +1602,11 @@ function renderWizardTagOptions() {
   if (recBox) {
     recBox.innerHTML =
       recSource.map(t => `
-        <button type="button" onclick="selectRecipientTag(${t.id === null ? 'null' : t.id}, '${esc(t.label)}')" class="p-3.5 rounded-2xl border-2 border-slate-100 hover:border-brand-500 bg-slate-50 text-left transition active:scale-95 cursor-pointer">
-          <span class="font-display font-bold text-xs sm:text-sm text-slate-800 block">${esc(t.display)}</span>
+        <button type="button" onclick="selectRecipientTag(${t.id === null ? 'null' : t.id}, '${esc(t.label)}')" class="p-3.5 rounded-2xl border-2 border-slate-100 dark:border-slate-800 hover:border-brand-500 bg-slate-50 dark:bg-slate-800/70 text-left transition active:scale-95 cursor-pointer">
+          <span class="font-display font-bold text-xs sm:text-sm text-slate-800 dark:text-white block">${esc(t.display)}</span>
         </button>
       `).join("") +
-      `<button type="button" onclick="selectRecipientTag(null, '')" class="col-span-2 p-3 rounded-2xl border border-dashed border-slate-300 hover:border-brand-500 bg-white text-center text-xs font-semibold text-slate-600 transition cursor-pointer">
+      `<button type="button" onclick="selectRecipientTag(null, '')" class="col-span-2 p-3 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 hover:border-brand-500 bg-white dark:bg-slate-900 text-center text-xs font-semibold text-slate-600 dark:text-slate-300 transition cursor-pointer">
         Cualquiera / Saltar este paso →
       </button>`;
   }
@@ -1249,12 +1615,12 @@ function renderWizardTagOptions() {
   if (occBox) {
     occBox.innerHTML =
       occSource.map(t => `
-        <button type="button" onclick="selectOccasionTag(${t.id === null ? 'null' : t.id}, '${esc(t.label)}')" class="w-full p-3.5 rounded-2xl border-2 border-slate-100 hover:border-brand-500 bg-slate-50 text-left transition flex items-center justify-between active:scale-[0.98] cursor-pointer">
-          <span class="font-display font-bold text-xs sm:text-sm text-slate-800">${esc(t.display)}</span>
+        <button type="button" onclick="selectOccasionTag(${t.id === null ? 'null' : t.id}, '${esc(t.label)}')" class="w-full p-3.5 rounded-2xl border-2 border-slate-100 dark:border-slate-800 hover:border-brand-500 bg-slate-50 dark:bg-slate-800/70 text-left transition flex items-center justify-between active:scale-[0.98] cursor-pointer">
+          <span class="font-display font-bold text-xs sm:text-sm text-slate-800 dark:text-white">${esc(t.display)}</span>
           <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400"></i>
         </button>
       `).join("") +
-      `<button type="button" onclick="selectOccasionTag(null, '')" class="w-full p-3 rounded-2xl border border-dashed border-slate-300 hover:border-brand-500 bg-white text-center text-xs font-semibold text-slate-600 transition cursor-pointer">
+      `<button type="button" onclick="selectOccasionTag(null, '')" class="w-full p-3 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 hover:border-brand-500 bg-white dark:bg-slate-900 text-center text-xs font-semibold text-slate-600 dark:text-slate-300 transition cursor-pointer">
         Cualquier ocasión / Saltar este paso →
       </button>`;
   }
@@ -1263,11 +1629,11 @@ function renderWizardTagOptions() {
   if (ageBox) {
     ageBox.innerHTML =
       ageSource.map(t => `
-        <button type="button" onclick="selectAgeTag(${t.id === null ? 'null' : t.id}, '${esc(t.label)}')" class="p-3.5 rounded-2xl border-2 border-slate-100 hover:border-brand-500 bg-slate-50 text-left transition active:scale-95 cursor-pointer">
-          <span class="font-display font-bold text-xs sm:text-sm text-slate-800 block">${esc(t.display)}</span>
+        <button type="button" onclick="selectAgeTag(${t.id === null ? 'null' : t.id}, '${esc(t.label)}')" class="p-3.5 rounded-2xl border-2 border-slate-100 dark:border-slate-800 hover:border-brand-500 bg-slate-50 dark:bg-slate-800/70 text-left transition active:scale-95 cursor-pointer">
+          <span class="font-display font-bold text-xs sm:text-sm text-slate-800 dark:text-white block">${esc(t.display)}</span>
         </button>
       `).join("") +
-      `<button type="button" onclick="selectAgeTag(null, '')" class="col-span-2 p-3 rounded-2xl border border-dashed border-slate-300 hover:border-brand-500 bg-white text-center text-xs font-semibold text-slate-600 transition cursor-pointer">
+      `<button type="button" onclick="selectAgeTag(null, '')" class="col-span-2 p-3 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 hover:border-brand-500 bg-white dark:bg-slate-900 text-center text-xs font-semibold text-slate-600 dark:text-slate-300 transition cursor-pointer">
         Cualquier edad / Saltar este paso →
       </button>`;
   }
@@ -1377,7 +1743,24 @@ function finishGiftAssistant(budget) {
   renderProducts();
 }
 
-// ---------- Regalito Bot (presentación + consulta en celular y PC) ----------
+// ---------- Regalito Bot (barra superior rotativa + burbuja flotante) ----------
+const REGALITO_TOP_PHRASES = [
+  "¿Buscás producto, servicio o comida hoy?",
+  "Tocame y te ayudo a elegir en 10 segundos ✨",
+  "¿Querés contratar un servicio con fecha y hora?",
+  "¿Tenés tienda o servicio? Publicalo gratis 🚀"
+];
+let topPhraseIndex = 0;
+
+function startRegalitoTopRotation() {
+  const el = document.getElementById("regalitoTopSpeech");
+  if (!el) return;
+  setInterval(() => {
+    topPhraseIndex = (topPhraseIndex + 1) % REGALITO_TOP_PHRASES.length;
+    el.textContent = REGALITO_TOP_PHRASES[topPhraseIndex];
+  }, 4500);
+}
+
 let bubbleTimer = null;
 let typingTimer = null;
 let greetingSwitchTimer = null;
@@ -1431,17 +1814,18 @@ function showRegalitoBubble(mode = "default") {
       setRegalitoMessage("¿Buscás un producto, servicio o comida hoy?");
     }, 4000);
 
-    bubbleTimer = setTimeout(hideRegalitoBubble, 13000);
+    bubbleTimer = setTimeout(hideRegalitoBubble, 12000);
     return;
   }
 
   setRegalitoMessage("¿Buscás producto, servicio o comida? 🤖✨");
   showAllRegalitoBubbles();
-  bubbleTimer = setTimeout(hideRegalitoBubble, 12000);
+  bubbleTimer = setTimeout(hideRegalitoBubble, 10000);
 }
 
 window.addEventListener("load", () => {
-  setTimeout(() => showRegalitoBubble("welcome"), 800);
+  startRegalitoTopRotation();
+  setTimeout(() => showRegalitoBubble("welcome"), 1000);
 });
 
 window.addEventListener("scroll", () => {

@@ -5,8 +5,8 @@ import {
   verifyPassword
 } from './_auth.js';
 
-const MAX_FAILS = 5;
-const WINDOW_SECONDS = 15 * 60;
+const MAX_FAILS = 8;
+const WINDOW_SECONDS = 2 * 60; // 2 minutos
 
 export async function onRequestPost({ request, env }) {
   if (!env.ADMIN_PASSWORD) {
@@ -28,7 +28,7 @@ export async function onRequestPost({ request, env }) {
     .bind(ip, now - WINDOW_SECONDS).first();
   if ((row?.n || 0) >= MAX_FAILS) {
     return Response.json(
-      { error: 'Demasiados intentos. Esperá 15 minutos e intentá de nuevo.' },
+      { error: 'Demasiados intentos. Esperá 2 minutos o tocá "Olvidé mi contraseña" para ingresar al instante.' },
       { status: 429, headers: { 'Retry-After': String(WINDOW_SECONDS) } }
     );
   }
