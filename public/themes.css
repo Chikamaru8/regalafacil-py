@@ -1,0 +1,93 @@
+/* Temas de temporada · Regalafacil PY
+   Solo se activa cuando themes.js agrega data-season al <html>. Sin ese atributo, esta hoja no cambia nada. */
+
+/* ---------- NAVIDAD: verde botella, dorado antiguo, crema, rojo vino ---------- */
+.rf-xmas{
+  background:linear-gradient(180deg,#14301f 0%,#0f2617 100%);
+  color:#f6ecd9;
+  border-bottom:1px solid #c9a24b;
+}
+
+/* Guirnalda de luces (cálidas, tipo vintage). Dos fases parpadean de forma alternada. */
+.rf-xmas__bulbs{
+  position:relative;
+  height:14px;
+  overflow:hidden;
+  background:
+    linear-gradient(rgba(201,162,75,.55),rgba(201,162,75,.55)) 0 2px/100% 1px no-repeat,
+    radial-gradient(circle at 20px 8px,#3f8f5b 0 3px,rgba(63,143,91,.25) 3px 5px,transparent 6px) 0 0/48px 14px repeat-x;
+}
+.rf-xmas__bulbs::before,
+.rf-xmas__bulbs::after{
+  content:"";
+  position:absolute;
+  inset:0;
+  background-repeat:repeat-x;
+  background-size:48px 14px;
+  animation:rf-bulb 2.6s ease-in-out infinite;
+}
+.rf-xmas__bulbs::before{
+  background-image:radial-gradient(circle at 8px 8px,#ffcf70 0 3px,rgba(255,207,112,.28) 3px 5px,transparent 6px);
+}
+.rf-xmas__bulbs::after{
+  background-image:radial-gradient(circle at 32px 8px,#e2574c 0 3px,rgba(226,87,76,.28) 3px 5px,transparent 6px);
+  animation-delay:1.3s;
+}
+@keyframes rf-bulb{0%,100%{opacity:.35}50%{opacity:1}}
+
+.rf-xmas__body{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:.75rem;
+  padding:.45rem .75rem .55rem;
+}
+.rf-xmas__title{
+  font-family:'Cormorant Garamond',Georgia,'Times New Roman',serif;
+  font-style:italic;
+  font-weight:600;
+  font-size:1.3rem;
+  line-height:1.1;
+  color:#f3dea6;
+  white-space:nowrap;
+}
+.rf-xmas__text{
+  font-size:.8rem;
+  line-height:1.3;
+  color:rgba(246,236,217,.88);
+}
+.rf-xmas__btn{
+  appearance:none;
+  cursor:pointer;
+  border:1px solid #c9a24b;
+  background:#e9cf8f;
+  color:#14301f;
+  font:600 .8rem/1 Inter,system-ui,sans-serif;
+  padding:.6rem .95rem;
+  border-radius:999px;
+  white-space:nowrap;
+  transition:background-color .15s ease;
+}
+.rf-xmas__btn:hover{background:#f3dea6}
+.rf-xmas__btn:focus-visible{outline:2px solid #f6ecd9;outline-offset:2px}
+
+@media (max-width:559px){
+  .rf-xmas__text{display:none}
+}
+
+/* Destellos dorados (canvas). Debajo del header (z-30) y de los modales. */
+#rfSparkles{
+  position:fixed;
+  inset:0;
+  width:100%;
+  height:100%;
+  pointer-events:none;
+  z-index:20;
+}
+
+/* Accesibilidad: sin movimiento si la persona lo pidió en su dispositivo */
+@media (prefers-reduced-motion:reduce){
+  .rf-xmas__bulbs::before,
+  .rf-xmas__bulbs::after{animation:none;opacity:1}
+  .rf-xmas__btn{transition:none}
+}
